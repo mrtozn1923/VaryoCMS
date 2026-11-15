@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.5.4] - 2026-11-15
+
+### Fixed
+- **Admin list pagers no longer overflow with many pages**: every list (content items, audit log, media, dictionary, users, system tenants and translations) rendered one link per page, so a 50+ page audit log ran off the screen. The pager now shows the first and last page plus two pages on each side of the current one, with "…" for gaps (`Application/Common/PageWindow`).
+
+### Tests
+- Unit tests for the page window (few pages, first/last page, single hidden page shown instead of a gap, clamping, empty).
+
 ## [1.5.3] - 2026-11-08
 
 ### Performance

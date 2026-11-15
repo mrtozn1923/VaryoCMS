@@ -78,8 +78,14 @@ else
     {
         <nav class="mt-3">
             <ul class="pagination">
-                @for (int p = 1; p <= Model.TotalPages; p++)
+                @* Windowed pager (Application/Common/PageWindow): 1 … 4 5 [6] 7 8 … 51 — null = gap. *@
+                @foreach (int? p in VaryoCms.Application.Common.PageWindow.Pages(Model.Page, Model.TotalPages))
                 {
+                    if (p is null)
+                    {
+                        <li class="page-item disabled" aria-hidden="true"><span class="page-link">…</span></li>
+                        continue;
+                    }
                     <li class="page-item @(p == Model.Page ? "active" : "")">
                         <a class="page-link" asp-action="Index" asp-route-page="@p">@p</a>
                     </li>
