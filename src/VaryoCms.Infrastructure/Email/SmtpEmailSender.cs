@@ -8,11 +8,14 @@ namespace VaryoCms.Infrastructure.Email;
 
 public class SmtpEmailSender : IEmailSender
 {
-    public async Task SendAsync(string toEmail, string subject, string htmlBody, EmailVerificationSettings settings, CancellationToken ct = default)
+    public async Task SendAsync(string toEmail, string subject, string htmlBody, EmailVerificationSettings settings,
+        string? replyTo = null, CancellationToken ct = default)
     {
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(settings.FromName, settings.FromAddress));
         message.To.Add(MailboxAddress.Parse(toEmail));
+        if (MailboxAddress.TryParse(replyTo, out MailboxAddress? replyToAddress))
+            message.ReplyTo.Add(replyToAddress);
         message.Subject = subject;
         message.Body = new TextPart("html") { Text = htmlBody };
 

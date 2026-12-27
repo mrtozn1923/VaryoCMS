@@ -105,6 +105,7 @@ public class LoginCodeServiceTests
             Arg.Any<string>(),
             Arg.Any<string>(),
             Arg.Any<EmailVerificationSettings>(),
+            Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
     }
 

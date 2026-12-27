@@ -560,6 +560,8 @@ CREATE TABLE tenant_email_settings (
     smtp_password               NVARCHAR(500) NOT NULL DEFAULT '',
     from_address                NVARCHAR(200) NOT NULL DEFAULT '',
     from_name                   NVARCHAR(200) NOT NULL DEFAULT 'Varyo CMS',
+    notification_address        NVARCHAR(200) NOT NULL
+        CONSTRAINT DF_tenant_email_settings_notification_address DEFAULT '',  -- migration 005: form notifications, empty = from_address
     code_expiry_minutes         INT NOT NULL DEFAULT 5,
     max_attempts                INT NOT NULL DEFAULT 3,
     updated_at                  DATETIME2 NOT NULL DEFAULT GETUTCDATE()

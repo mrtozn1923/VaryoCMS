@@ -36,6 +36,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>migrations\003_v1_demo_seed.sql</Link>
     </Content>
+    <Content Include="..\..\db\migrations\005_notification_address.sql">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>migrations\005_notification_address.sql</Link>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

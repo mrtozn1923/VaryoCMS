@@ -11,6 +11,8 @@ public class TenantEmailSettings
     public string SmtpPassword { get; set; } = "";
     public string FromAddress { get; set; } = "";
     public string FromName { get; set; } = "Varyo CMS";
+    // Recipient of "new form submission" emails; empty = FromAddress.
+    public string NotificationAddress { get; set; } = "";
     public int CodeExpiryMinutes { get; set; } = 5;
     public int MaxAttempts { get; set; } = 3;
     public DateTime UpdatedAt { get; set; }

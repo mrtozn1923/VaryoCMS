@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.0] - 2026-12-27
+
+### Added
+- **Separate address for form notifications**: the tenant mail settings have a new "Bildirim E-postası" field. New form submissions (content types with `notify_on_create`) are sent there; when it is empty they go to the sender address as before.
+- Notification emails carry the visitor's address as `Reply-To` (the first filled `Email` field of the submission), so they can be answered directly.
+
+### Fixed
+- The tenant mail settings could not be saved with an empty password field, although the form says the stored password is kept. An empty field now keeps it.
+
+### Upgrade notes
+- Existing databases: run `db/migrations/005_notification_address.sql` (additive, idempotent) **before** starting the new version. New installations get the column from `001_v1_schema.sql`.
+
 ## [1.8.1] - 2026-12-27
 
 No database migration is needed.

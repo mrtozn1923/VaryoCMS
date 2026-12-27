@@ -189,6 +189,41 @@ public sealed class SecurityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Saving_the_mail_settings_form_without_a_password_keeps_the_stored_one()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<ITenantEmailSettingsRepository>();
+        int tenantId = await _sql.QuerySingleAsync<int>("SELECT id FROM tenants WHERE slug = 'dev-tenant'");
+        await repo.UpsertAsync(new TenantEmailSettings
+        {
+            TenantId = tenantId, SmtpHost = "smtp.test.local", SmtpUser = "u", SmtpPassword = "kept-pass",
+            FromAddress = "no-reply@test.local", FromName = "Test"
+        });
+        using var client = HttpsClient();
+        await PostFormAsync(client, "/system/login", new() { ["Email"] = "root@system.local", ["Password"] = "Admin123!" });
+
+        var response = await PostFormAsync(client, $"/system/tenants/{tenantId}/email", new()
+        {
+            ["SmtpHost"] = "smtp.test.local", ["SmtpPort"] = "465", ["SmtpUser"] = "u", ["SmtpPassword"] = "",
+            ["FromAddress"] = "no-reply@test.local", ["FromName"] = "Test",
+            ["NotificationAddress"] = "owner@test.local", ["CodeExpiryMinutes"] = "5", ["MaxAttempts"] = "3"
+        });
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        TenantEmailSettings saved = (await repo.GetByTenantIdAsync(tenantId))!;
+        Assert.Equal("kept-pass", saved.SmtpPassword);
+        Assert.Equal("owner@test.local", saved.NotificationAddress);
+    }
+
+    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient client, string url, Dictionary<string, string> form)
+    {
+        string html = await client.GetStringAsync(url);
+        form["__RequestVerificationToken"] = System.Text.RegularExpressions.Regex.Match(
+            html, @"name=""__RequestVerificationToken""[^>]+value=""([^""]+)""").Groups[1].Value;
+        return await client.PostAsync(url, new FormUrlEncodedContent(form));
+    }
+
+    [Fact]
     public async Task Relations_only_link_existing_items_of_the_same_tenant()
     {
         using var scope = _factory.Services.CreateScope();

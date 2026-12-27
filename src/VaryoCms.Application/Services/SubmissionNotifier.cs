@@ -3,13 +3,14 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using VaryoCms.Application.Common;
 using VaryoCms.Application.Interfaces;
+using VaryoCms.Domain.Entities;
 using VaryoCms.Domain.Interfaces.Repositories;
 
 namespace VaryoCms.Application.Services;
 
 // Best-effort "new form submission" email. Resolves per-tenant SMTP settings (falling back to the
-// system settings from appsettings), sends to the tenant's configured FromAddress, and swallows all
-// errors so a mail/SMTP problem never breaks the public API submission.
+// system settings from appsettings), sends to the tenant's NotificationAddress (or FromAddress when it
+// is empty), and swallows all errors so a mail/SMTP problem never breaks the public API submission.
 public class SubmissionNotifier : ISubmissionNotifier
 {
     private readonly ITenantEmailSettingsRepository _tenantEmailSettings;
@@ -29,11 +30,12 @@ public class SubmissionNotifier : ISubmissionNotifier
 
     public async Task NotifyNewSubmissionAsync(
         int tenantId, string contentTypeSlug, string? title,
-        IReadOnlyList<(string Label, string Value)> fields, CancellationToken ct = default)
+        IReadOnlyList<(string Label, string Value)> fields, string? replyTo = null, CancellationToken ct = default)
     {
         try
         {
-            var settings = await ResolveSettingsAsync(tenantId, ct);
+            TenantEmailSettings? tenantSettings = await _tenantEmailSettings.GetByTenantIdAsync(tenantId, ct);
+            EmailVerificationSettings settings = tenantSettings is null ? _systemSettings : ToSettings(tenantSettings);
 
             // SMTP not configured (dev/no mail server) → skip quietly rather than error.
             if (string.IsNullOrWhiteSpace(settings.SmtpHost) || string.IsNullOrWhiteSpace(settings.FromAddress))
@@ -42,11 +44,12 @@ public class SubmissionNotifier : ISubmissionNotifier
                 return;
             }
 
-            // Recipient is the tenant's own configured address (site owner's inbox).
-            string recipient = settings.FromAddress;
+            string recipient = string.IsNullOrWhiteSpace(tenantSettings?.NotificationAddress)
+                ? settings.FromAddress
+                : tenantSettings.NotificationAddress;
             string subject = $"Yeni form gönderimi: {(!string.IsNullOrWhiteSpace(title) ? title : contentTypeSlug)}";
 
-            await _email.SendAsync(recipient, subject, BuildHtml(contentTypeSlug, title, fields), settings, ct);
+            await _email.SendAsync(recipient, subject, BuildHtml(contentTypeSlug, title, fields), settings, replyTo, ct);
         }
         catch (Exception ex)
         {
@@ -54,19 +57,14 @@ public class SubmissionNotifier : ISubmissionNotifier
         }
     }
 
-    private async Task<EmailVerificationSettings> ResolveSettingsAsync(int tenantId, CancellationToken ct)
+    private static EmailVerificationSettings ToSettings(TenantEmailSettings ts) => new()
     {
-        var ts = await _tenantEmailSettings.GetByTenantIdAsync(tenantId, ct);
-        if (ts is null) return _systemSettings;
-        return new EmailVerificationSettings
-        {
-            Enabled = ts.EmailVerificationEnabled,
-            SmtpHost = ts.SmtpHost, SmtpPort = ts.SmtpPort, SmtpUseSsl = ts.SmtpUseSsl,
-            SmtpUser = ts.SmtpUser, SmtpPassword = ts.SmtpPassword,
-            FromAddress = ts.FromAddress, FromName = ts.FromName,
-            CodeExpiryMinutes = ts.CodeExpiryMinutes, MaxAttempts = ts.MaxAttempts
-        };
-    }
+        Enabled = ts.EmailVerificationEnabled,
+        SmtpHost = ts.SmtpHost, SmtpPort = ts.SmtpPort, SmtpUseSsl = ts.SmtpUseSsl,
+        SmtpUser = ts.SmtpUser, SmtpPassword = ts.SmtpPassword,
+        FromAddress = ts.FromAddress, FromName = ts.FromName,
+        CodeExpiryMinutes = ts.CodeExpiryMinutes, MaxAttempts = ts.MaxAttempts
+    };
 
     private static string BuildHtml(string contentTypeSlug, string? title, IReadOnlyList<(string Label, string Value)> fields)
     {

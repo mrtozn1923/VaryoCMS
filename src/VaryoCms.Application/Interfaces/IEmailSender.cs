@@ -4,5 +4,6 @@ namespace VaryoCms.Application.Interfaces;
 
 public interface IEmailSender
 {
-    Task SendAsync(string toEmail, string subject, string htmlBody, EmailVerificationSettings settings, CancellationToken ct = default);
+    Task SendAsync(string toEmail, string subject, string htmlBody, EmailVerificationSettings settings,
+        string? replyTo = null, CancellationToken ct = default);
 }

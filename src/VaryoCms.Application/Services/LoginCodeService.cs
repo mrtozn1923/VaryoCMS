@@ -54,7 +54,7 @@ public class LoginCodeService : ILoginCodeService
         // Store the code HASHED at rest (BCrypt) — a DB read (leaked backup, SQLi elsewhere, insider)
         // must not expose usable login codes. The plaintext is only ever emailed to the user.
         await _repo.UpsertAsync(email, tenantType, tenantId, _hasher.Hash(code), expiresAt, ct);
-        await _email.SendAsync(email, "Varyo CMS — Giriş Doğrulama", BuildEmailHtml(code, settings.CodeExpiryMinutes), settings, ct);
+        await _email.SendAsync(email, "Varyo CMS — Giriş Doğrulama", BuildEmailHtml(code, settings.CodeExpiryMinutes), settings, ct: ct);
     }
 
     public async Task<Result> VerifyAsync(string email, string tenantType, int? tenantId, string code, CancellationToken ct = default)

@@ -566,7 +566,14 @@ public class PublicApiService : IPublicApiService
                                      ? JsonElementToText(el) : ""))
                 .Where(x => !string.IsNullOrWhiteSpace(x.Value))
                 .ToList();
-            await _notifier.NotifyNewSubmissionAsync(tenant.Id, contentTypeSlug, body.Title, notifyFields, ct);
+            // The first filled e-mail field is the sender: answering the notification reaches them.
+            string? replyTo = visibleFieldsList
+                .Where(f => f.Field.FieldType == FieldType.Email)
+                .Select(f => body.Fields is not null
+                             && body.Fields.TryGetValue(ExternalKey(f.Field.Slug, f.Alias), out var el)
+                             ? JsonElementToText(el).Trim() : "")
+                .FirstOrDefault(v => v.Length > 0);
+            await _notifier.NotifyNewSubmissionAsync(tenant.Id, contentTypeSlug, body.Title, notifyFields, replyTo, ct);
         }
 
         // Return the newly created item (without language gate — item may not be activated yet).

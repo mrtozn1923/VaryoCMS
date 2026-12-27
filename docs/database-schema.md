@@ -283,8 +283,11 @@ db/migrations/
 ├── 001_v1_schema.sql       — Complete production schema (all tables, indexes, constraints)
 ├── 002_v1_system_seed.sql  — SystemAdmin account + ~300 admin-UI translation keys (tr+en). No
 │                             tenant or content structure — safe for any environment.
-└── 003_v1_demo_seed.sql    — DEV-ONLY, optional: worked-example 'dev-tenant' with languages,
-                              a TenantAdmin user, and demo content types/items.
+├── 003_v1_demo_seed.sql    — DEV-ONLY, optional: worked-example 'dev-tenant' with languages,
+│                             a TenantAdmin user, and demo content types/items.
+├── 004_public_api_list_index.sql   — index for public list queries (v1.5.3)
+└── 005_notification_address.sql    — tenant_email_settings.notification_address (v1.9.0); already part
+                                      of 001, only needed for databases created before v1.9.0
 
 db/tenant-seeds/
 └── <tenant>-seed.sql       — (git-ignored) real content for one specific tenant. NOT part of

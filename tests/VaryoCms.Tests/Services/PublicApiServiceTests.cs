@@ -337,4 +337,31 @@ public class PublicApiServiceTests
         Assert.StartsWith("Validation:", r.Error);
         await _writeRepo.DidNotReceiveWithAnyArgs().InsertItemAsync(default, default, default, default!, default);
     }
+
+    [Theory]
+    [InlineData("visitor@test.local", "visitor@test.local")]
+    [InlineData("", null)]
+    public async Task Create_on_an_inbox_type_notifies_with_the_senders_address(string email, string? expectedReplyTo)
+    {
+        var nameField = new ContentField { Id = 41, Slug = "name", Name = "Name", FieldType = FieldType.Text };
+        var emailField = new ContentField { Id = 42, Slug = "email", Name = "E-mail", FieldType = FieldType.Email };
+        ApiConfiguration config = HappyPath(fields: new List<(ContentField, string?)> { (nameField, null), (emailField, null) });
+        config.AllowCreate = true;
+        config.NotifyOnCreate = true;
+        _repo.GetApiKeyGrantHashAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns("sha256:x");
+        _hasher.Verify("s3cret", "sha256:x").Returns(true);
+        _writeRepo.GetContentTypeFieldsAsync(1, 10, Arg.Any<CancellationToken>())
+            .Returns(new List<ContentField> { nameField, emailField });
+        var body = new ApiWriteRequest
+        {
+            Lang = "tr", Title = "Hi",
+            Fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+                JsonSerializer.Serialize(new { name = "Visitor", email }))
+        };
+
+        await Sut().CreateAsync("acme", "blog", body, new ApiCredentials("vk_7_s3cret", null));
+
+        await _notifier.Received(1).NotifyNewSubmissionAsync(1, "blog", "Hi",
+            Arg.Any<IReadOnlyList<(string Label, string Value)>>(), expectedReplyTo, Arg.Any<CancellationToken>());
+    }
 }

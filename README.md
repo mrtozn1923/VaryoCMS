@@ -3,7 +3,7 @@
 **Multi-tenant, multilingual headless Content Management System**  
 Built with ASP.NET Core 10 · Dapper · SQL Server · Docker
 
-> **v1.8.1** — Responsive images: uploads are optimised without visible loss, small WebP versions are created at upload, and `?w=800` on any image returns the fitting one. v1.7.0 was a security hardening release; see the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
+> **v1.9.0** — Form notifications can go to their own address and be answered directly; run `db/migrations/005_notification_address.sql` before updating. v1.8.x added responsive images, v1.7.0 was a security hardening release; see the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
