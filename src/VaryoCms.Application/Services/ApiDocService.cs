@@ -12,14 +12,14 @@ public sealed class ApiDocService : IApiDocService
     private readonly IPublicApiRepository _publicApiRepo;
     private readonly ITenantStore _tenantStore;
     private readonly IJwtTokenService _jwt;
-    private readonly IPasswordHasher _hasher;
+    private readonly IApiKeyHasher _hasher;
 
     public ApiDocService(
         IApiDocRepository repo,
         IPublicApiRepository publicApiRepo,
         ITenantStore tenantStore,
         IJwtTokenService jwt,
-        IPasswordHasher hasher)
+        IApiKeyHasher hasher)
     {
         _repo = repo;
         _publicApiRepo = publicApiRepo;
@@ -53,8 +53,10 @@ public sealed class ApiDocService : IApiDocService
         else if (credential.StartsWith("eyJ", StringComparison.OrdinalIgnoreCase))
         {
             // JWT Bearer token
-            var (isValid, jwtTenant, jwtCts) = _jwt.ExtractClaims(credential);
-            if (!isValid || !string.Equals(jwtTenant, tenantSlug, StringComparison.OrdinalIgnoreCase))
+            var (isValid, jwtTenant, jwtCts, jwtCredentialId) = _jwt.ExtractClaims(credential);
+            if (!isValid || !string.Equals(jwtTenant, tenantSlug, StringComparison.OrdinalIgnoreCase)
+                || jwtCredentialId is not int activeId
+                || !await _publicApiRepo.IsJwtCredentialActiveAsync(tenant.Id, activeId, null, ct))
                 return Result<ApiDocManifestDto>.Failure("Invalid or expired token");
 
             ctSlugs = jwtCts;

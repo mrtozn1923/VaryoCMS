@@ -181,4 +181,15 @@ public class AuthServiceTests
         Assert.True(result.IsSuccess);
         await _users.Received(1).UpdatePasswordAsync(1, "new-hash", Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task ValidateCredentials_verifies_a_dummy_hash_for_unknown_users()
+    {
+        _users.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((User?)null);
+
+        await Sut().ValidateCredentialsAsync("nobody@test.com", "pass");
+
+        // Same cost as a wrong password, so response time does not reveal whether the account exists.
+        _hasher.Received(1).Verify("pass", DummyPasswordHash.Value);
+    }
 }

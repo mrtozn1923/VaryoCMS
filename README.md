@@ -3,7 +3,7 @@
 **Multi-tenant, multilingual headless Content Management System**  
 Built with ASP.NET Core 10 · Dapper · SQL Server · Docker
 
-> **v1.6.0** — Runtime upgraded to .NET 10 (LTS); no configuration, API or database changes.
+> **v1.7.0** — Security hardening: revocable sessions and tokens, race-free login codes, faster API key checks, stricter CSP. See the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -117,8 +117,8 @@ DELETE /api/v1/{tenantSlug}/{contentTypeSlug}/{id}   (if allow_delete = 1)
 | Type | Header | Notes |
 |---|---|---|
 | `None` | — | Public endpoint (`is_public = 1`) |
-| `ApiKey` | `X-API-Key: vk_{credId}_{secret}` | BCrypt-verified in O(1) credential lookup |
-| `JWT` | `Authorization: Bearer eyJ...` | CMS-signed HS256, scoped to tenant + content type(s) |
+| `ApiKey` | `X-API-Key: vk_{credId}_{secret}` | SHA-256 hash of a 256-bit secret, constant-time check, O(1) credential lookup |
+| `JWT` | `Authorization: Bearer eyJ...` | CMS-signed HS256, scoped to tenant + content type(s); rejected once its credential is deactivated |
 
 **Credentials are separate from content types** — one credential can cover multiple content types (`api_credential_content_types` junction).
 
@@ -239,7 +239,7 @@ After running `002_v1_system_seed.sql` + `003_v1_demo_seed.sql`, the dev tenant 
 **Test the API:**
 ```bash
 # Check credential id
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Varyo_Dev2024!' -C -d Varyo -Q "SELECT id FROM api_credentials WHERE name='Demo Blog API Key';"
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C -d Varyo -Q "SELECT id FROM api_credentials WHERE name='Demo Blog API Key';"
 
 # List blog posts in English (replace 1 with actual credential id)
 curl 'http://localhost:5267/api/v1/dev-tenant/blog-post?lang=en' -H 'X-API-Key: vk_1_demo123secret'
@@ -255,20 +255,21 @@ curl 'http://localhost:5267/api/v1/dev-tenant/blog-post?lang=en' -H 'X-API-Key: 
 # 1. Clone
 git clone https://github.com/mrtozn1923/VaryoCMS.git && cd VaryoCMS
 
-# 2. Start SQL Server
+# 2. Configure secrets, then start SQL Server
+cp docker/.env.example docker/.env   # set DB_PASSWORD (dev: same as in appsettings.Development.json) and JWT_SIGNING_KEY
 docker-compose -f docker/docker-compose.yml up -d sqlserver
 
 # 3. Wait ~10 sec for SQL Server to initialize, then create the 'Varyo' database.
 #    The container starts empty and the migration scripts do NOT create it — this step is required.
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Varyo_Dev2024!' -C -Q "IF DB_ID('Varyo') IS NULL CREATE DATABASE Varyo" -b
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C -Q "IF DB_ID('Varyo') IS NULL CREATE DATABASE Varyo" -b
 
 # 4. Apply migrations
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Varyo_Dev2024!' -C -d Varyo -i /migrations/001_v1_schema.sql -b
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Varyo_Dev2024!' -C -d Varyo -i /migrations/002_v1_system_seed.sql -b
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C -d Varyo -i /migrations/001_v1_schema.sql -b
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C -d Varyo -i /migrations/002_v1_system_seed.sql -b
 
 # Optional: worked-example dev-tenant with demo content (skip if you'd
 # rather define your own tenants/content types from a clean system)
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Varyo_Dev2024!' -C -d Varyo -i /migrations/003_v1_demo_seed.sql -b
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C -d Varyo -i /migrations/003_v1_demo_seed.sql -b
 
 # 5. Run the web app
 dotnet run --project src/VaryoCms.Web
@@ -280,7 +281,7 @@ dotnet run --project src/VaryoCms.Web
 **Production Docker (web + DB together):**
 ```bash
 cp docker/.env.example docker/.env
-# Edit docker/.env: set DB_PASSWORD and JWT_SIGNING_KEY
+# Edit docker/.env: set DB_PASSWORD and JWT_SIGNING_KEY (compose refuses to start without them)
 docker-compose -f docker/docker-compose.yml up --build
 # Then create the 'Varyo' database and apply migrations
 # (same sqlcmd commands as above, run against the varyo_db container)
@@ -402,7 +403,9 @@ dotnet test VaryoCms.sln
 
 - semgrep `p/owasp-top-ten + p/csharp` — 0 findings (v1.0.0)
 - Global `AuthorizeFilter`; explicit `[Authorize]` on all controllers
-- BCrypt workfactor 12 for all passwords and API key hashes
+- BCrypt workfactor 12 for all passwords; API keys (256-bit random) stored as SHA-256
+- Sessions are revocable: password, role or status changes end them within a minute
+- Change the seeded passwords before exposing an installation; the app logs a critical message until you do
 - Parameterized SQL only; no string interpolation in queries
 - `tenant_id` filter on every repository query
 - Login rate limiting; CSRF on all state-changing forms; `HttpOnly + SameSite=Lax` cookies

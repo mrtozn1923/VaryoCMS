@@ -7,9 +7,16 @@ namespace VaryoCms.Web.Contexts;
 // Reads the current user's identity from the authenticated principal's claims (set at login).
 public class CurrentUserContext : ICurrentUserContext
 {
+    private readonly IHttpContextAccessor _accessor;
     private readonly ClaimsPrincipal? _principal;
 
-    public CurrentUserContext(IHttpContextAccessor accessor) => _principal = accessor.HttpContext?.User;
+    public CurrentUserContext(IHttpContextAccessor accessor)
+    {
+        _accessor = accessor;
+        _principal = accessor.HttpContext?.User;
+    }
+
+    public string? IpAddress => _accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
 
     public bool IsAuthenticated => _principal?.Identity?.IsAuthenticated == true;
 

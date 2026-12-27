@@ -67,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<ILoginCodeRepository, LoginCodeRepository>();
+        services.AddScoped<ISessionStampRepository, SessionStampRepository>();
+        services.AddScoped<IMaintenanceRepository, MaintenanceRepository>();
         services.AddSingleton<ITenantEmailSettingsRepository, TenantEmailSettingsRepository>();
 
         // Image inspection/processing (SixLabors.ImageSharp).
@@ -74,6 +76,8 @@ public static class DependencyInjection
 
         // Password hashing (BCrypt).
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
+        services.AddSingleton<IApiKeyHasher, ApiKeyHasher>();
+        services.AddSingleton<ISecretProtector, SecretProtector>();
 
         // JWT issuing/validation for the public API (CMS-signed tokens). Resolved lazily for the
         // same reason as IDbConnectionFactory — so test config overrides are visible at first use.

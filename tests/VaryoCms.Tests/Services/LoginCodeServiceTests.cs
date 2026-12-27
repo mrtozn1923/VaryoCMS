@@ -33,6 +33,9 @@ public class LoginCodeServiceTests
         _hasher.Hash(Arg.Any<string>()).Returns(ci => "H:" + ci.Arg<string>());
         _hasher.Verify(Arg.Any<string>(), Arg.Any<string>())
                .Returns(ci => "H:" + ci.ArgAt<string>(0) == ci.ArgAt<string>(1));
+        // Default: the attempt is granted and the code is still redeemable.
+        _repo.TryConsumeAttemptAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
+        _repo.MarkUsedAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(true);
     }
 
     private LoginCodeService Sut() => new(_repo, _tenantEmail, _emailSender, _hasher, _settings);
@@ -137,6 +140,7 @@ public class LoginCodeServiceTests
     public async Task Verify_returns_max_attempts_exceeded_when_too_many_tries()
     {
         var code = ActiveCode(attempts: 3);  // already at MaxAttempts (3)
+        _repo.TryConsumeAttemptAsync(1L, 3, Arg.Any<CancellationToken>()).Returns(false);
         _repo.GetActiveAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
              .Returns(code);
         _tenantEmail.GetByTenantIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns((TenantEmailSettings?)null);
@@ -161,7 +165,7 @@ public class LoginCodeServiceTests
         Assert.StartsWith("InvalidCode:", result.Error);
         // remaining = maxAttempts(3) - attempts(1) - 1 = 1
         Assert.Equal("InvalidCode:1", result.Error);
-        await _repo.Received(1).IncrementAttemptsAsync(1L, Arg.Any<CancellationToken>());
+        await _repo.Received(1).TryConsumeAttemptAsync(1L, 3, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -190,5 +194,33 @@ public class LoginCodeServiceTests
         var result = await Sut().VerifyAsync("user@test.com", "tenant", 1, "  123456  ");
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Verify_does_not_check_the_code_when_no_attempt_is_left()
+    {
+        _repo.GetActiveAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
+             .Returns(ActiveCode("123456"));
+        // A parallel request spent the last attempt after this one had read the record.
+        _repo.TryConsumeAttemptAsync(1L, 3, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await Sut().VerifyAsync("user@test.com", "tenant", 1, "123456");
+
+        Assert.False(result.IsSuccess);
+        _hasher.DidNotReceive().Verify(Arg.Any<string>(), Arg.Any<string>());
+        await _repo.DidNotReceive().MarkUsedAsync(1L, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Verify_fails_when_the_code_was_redeemed_by_another_request()
+    {
+        _repo.GetActiveAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
+             .Returns(ActiveCode("123456"));
+        _repo.MarkUsedAsync(1L, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await Sut().VerifyAsync("user@test.com", "tenant", 1, "123456");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("NotFound", result.Error);
     }
 }

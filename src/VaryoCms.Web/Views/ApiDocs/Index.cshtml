@@ -40,9 +40,6 @@
         loadBtn = document.getElementById('loadBtn');
         credInput.addEventListener('keydown', e => { if (e.key === 'Enter') loadDocs(); });
 
-        const params = new URLSearchParams(location.search);
-        const pre = params.get('credential');
-        if (pre) { credInput.value = pre; loadDocs(); }
     });
 
     async function loadDocs() {
@@ -54,8 +51,10 @@
         setContent('<div class="doc-welcome"><div class="doc-welcome-icon">⬡</div><p>Loading…</p></div>');
 
         try {
-            const url = `/api/docs/${TENANT}/manifest?credential=${encodeURIComponent(credential)}`;
-            const resp = await fetch(url);
+            const headers = credential.startsWith('eyJ')
+                ? { 'Authorization': `Bearer ${credential}` }
+                : { 'X-API-Key': credential };
+            const resp = await fetch(`/api/docs/${TENANT}/manifest`, { headers });
             const data = await resp.json();
 
             if (!resp.ok) {

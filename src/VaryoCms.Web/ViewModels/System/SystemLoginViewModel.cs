@@ -14,8 +14,5 @@ public class SystemLoginViewModel
     [Display(Name = "Common.Password")]
     public string Password { get; set; } = string.Empty;
 
-    [Display(Name = "Account.RememberMe")]
-    public bool RememberMe { get; set; }
-
     public string? ReturnUrl { get; set; }
 }

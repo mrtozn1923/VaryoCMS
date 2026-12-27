@@ -15,7 +15,7 @@ public class PublicApiServiceTests
     private readonly ITenantStore _tenants = Substitute.For<ITenantStore>();
     private readonly IPublicApiRepository _repo = Substitute.For<IPublicApiRepository>();
     private readonly IPublicApiWriteRepository _writeRepo = Substitute.For<IPublicApiWriteRepository>();
-    private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
+    private readonly IApiKeyHasher _hasher = Substitute.For<IApiKeyHasher>();
     private readonly IJwtTokenService _jwt = Substitute.For<IJwtTokenService>();
     private readonly IResponseCache _cache = Substitute.For<IResponseCache>();
     private readonly IAuditLogger _audit = Substitute.For<IAuditLogger>();
@@ -128,6 +128,8 @@ public class PublicApiServiceTests
     {
         HappyPath(isPublic: false);
         _jwt.ValidateToken("tok", "acme", "blog").Returns(true);
+        _jwt.ExtractClaims("tok").Returns((true, "acme", new[] { "blog" }, (int?)7));
+        _repo.IsJwtCredentialActiveAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns(true);
 
         var ok = await Sut().GetListAsync("acme", "blog", new ApiListRequest(),
             new ApiCredentials(null, "tok"));
@@ -254,5 +256,85 @@ public class PublicApiServiceTests
         await _repo.Received(1).GetValuesAsync(1, Arg.Any<IReadOnlyList<int>>(), "tr",
             Arg.Is<IReadOnlyCollection<int>?>(ids => ids != null && ids.Count == 0), Arg.Any<CancellationToken>());
         Assert.Empty(r.Value!.Data[0].Fields);
+    }
+
+    [Theory]
+    [InlineData(7, false)]     // credential deactivated, deleted or no longer grants the content type
+    [InlineData(null, true)]   // token issued before credential ids were embedded: cannot be revoked
+    public async Task Jwt_is_rejected_when_its_credential_is_not_active(int? credentialId, bool active)
+    {
+        HappyPath(isPublic: false);
+        _jwt.ValidateToken("tok", "acme", "blog").Returns(true);
+        _jwt.ExtractClaims("tok").Returns((true, "acme", new[] { "blog" }, credentialId));
+        _repo.IsJwtCredentialActiveAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns(active);
+
+        var r = await Sut().GetListAsync("acme", "blog", new ApiListRequest(), new ApiCredentials(null, "tok"));
+
+        Assert.Equal("Unauthorized", r.Error);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Legacy_key_hash_is_upgraded_after_a_successful_verification(bool legacy, int upgrades)
+    {
+        HappyPath(isPublic: false);
+        _repo.GetApiKeyGrantHashAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns("stored");
+        _hasher.Verify("s3cret", "stored").Returns(true);
+        _hasher.NeedsUpgrade("stored").Returns(legacy);
+        _hasher.Hash("s3cret").Returns("sha256:new");
+
+        var r = await Sut().GetListAsync("acme", "blog", new ApiListRequest(), new ApiCredentials("vk_7_s3cret", null));
+
+        Assert.True(r.IsSuccess);
+        await _repo.Received(upgrades).UpgradeApiKeyHashAsync(1, 7, "stored", "sha256:new", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Unknown_query_parameters_do_not_create_new_cache_entries()
+    {
+        HappyPath().CacheSeconds = 60;
+        var keys = new List<string>();
+        _cache.When(c => c.Set(Arg.Any<string>(), Arg.Any<ApiListResponse>(), Arg.Any<TimeSpan>()))
+              .Do(ci => keys.Add(ci.ArgAt<string>(0)));
+
+        await Sut().GetListAsync("acme", "blog", new ApiListRequest(), NoCreds);
+        await Sut().GetListAsync("acme", "blog", new ApiListRequest
+        {
+            Sort = "no-such-field:asc",
+            Filters = new Dictionary<string, string> { ["no-such-field"] = Guid.NewGuid().ToString() }
+        }, NoCreds);
+
+        Assert.Equal(2, keys.Count);
+        Assert.Equal(keys[0], keys[1]);
+    }
+
+    [Fact]
+    public async Task Huge_page_number_is_clamped()
+    {
+        HappyPath();
+
+        var r = await Sut().GetListAsync("acme", "blog", new ApiListRequest { Page = int.MaxValue }, NoCreds);
+
+        Assert.True(r.IsSuccess);
+        await _repo.Received(1).GetItemsAsync(
+            Arg.Is<ApiItemQuery>(q => q.Skip >= 0 && q.Take > 0), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("turkish", null)]
+    [InlineData("t'", null)]
+    [InlineData("tr", "too-long")]
+    public async Task Create_rejects_values_that_do_not_fit_the_columns(string lang, string? title)
+    {
+        HappyPath().AllowCreate = true;
+        _repo.GetApiKeyGrantHashAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns("sha256:x");
+        _hasher.Verify("s3cret", "sha256:x").Returns(true);
+        var body = new ApiWriteRequest { Lang = lang, Title = title is null ? "ok" : new string('x', 501) };
+
+        var r = await Sut().CreateAsync("acme", "blog", body, new ApiCredentials("vk_7_s3cret", null));
+
+        Assert.StartsWith("Validation:", r.Error);
+        await _writeRepo.DidNotReceiveWithAnyArgs().InsertItemAsync(default, default, default, default!, default);
     }
 }

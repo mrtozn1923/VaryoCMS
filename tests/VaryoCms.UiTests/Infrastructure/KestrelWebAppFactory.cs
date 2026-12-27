@@ -105,13 +105,14 @@ public sealed class KestrelWebAppFactory : IAsyncLifetime
         {
             // Use a very high limit in tests so the login rate limiter never fires.
             // Production uses 10/5min; tests make 1 login attempt per test class method.
-            opts.AddFixedWindowLimiter("login", o =>
-            {
-                o.PermitLimit = 1000;
-                o.Window = TimeSpan.FromMinutes(5);
-                o.QueueLimit = 0;
-                o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-            });
+            foreach (string policy in new[] { "login", "login-code" })
+                opts.AddFixedWindowLimiter(policy, o =>
+                {
+                    o.PermitLimit = 1000;
+                    o.Window = TimeSpan.FromMinutes(5);
+                    o.QueueLimit = 0;
+                    o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+                });
             opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         });
 
@@ -126,6 +127,7 @@ public sealed class KestrelWebAppFactory : IAsyncLifetime
                 options.SlidingExpiration = true;
                 options.Cookie.HttpOnly  = true;
                 options.Cookie.SameSite  = SameSiteMode.Lax;
+                options.Events.OnValidatePrincipal = VaryoCms.Web.Support.SessionStampValidator.ValidateAsync;
             });
 
         builder.Services.AddApplication();
@@ -139,6 +141,7 @@ public sealed class KestrelWebAppFactory : IAsyncLifetime
         builder.Services.AddScoped<LanguageContext>();
         builder.Services.AddScoped<ILanguageContext>(sp => sp.GetRequiredService<LanguageContext>());
 
+        builder.Services.AddSingleton<VaryoCms.Web.Support.IPendingLoginStore, VaryoCms.Web.Support.PendingLoginStore>();
         builder.Services.AddScoped<VaryoCms.Web.Support.ContentItemFormFactory>();
 
         string webRoot = Path.Combine(

@@ -16,4 +16,6 @@ public interface ICurrentUserContext
     bool IsSystemAdmin { get; }         // logged in via the platform console (system_admins)
     int? ImpersonatedTenantId { get; }  // set while a SystemAdmin is impersonating a tenant
     bool IsImpersonating { get; }
+
+    string? IpAddress { get; }          // client address, also available for anonymous requests
 }

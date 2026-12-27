@@ -71,7 +71,9 @@ public class LoginCodeService : ILoginCodeService
             return Result.Failure("ExpiredCode");
         }
 
-        if (record.Attempts >= maxAttempts)
+        // Spend the attempt BEFORE the (slow) hash check: counting afterwards let parallel guesses all read
+        // the same attempt number.
+        if (!await _repo.TryConsumeAttemptAsync(record.Id, maxAttempts, ct))
         {
             await _repo.DeleteByEmailAsync(email, tenantType, tenantId, ct);
             return Result.Failure("MaxAttemptsExceeded");
@@ -79,12 +81,13 @@ public class LoginCodeService : ILoginCodeService
 
         if (!_hasher.Verify(code.Trim(), record.Code))
         {
-            await _repo.IncrementAttemptsAsync(record.Id, ct);
-            int remaining = maxAttempts - record.Attempts - 1;
+            int remaining = Math.Max(0, maxAttempts - record.Attempts - 1);
             return Result.Failure($"InvalidCode:{remaining}");
         }
 
-        await _repo.MarkUsedAsync(record.Id, ct);
+        // Lost the race against another request redeeming the same code.
+        if (!await _repo.MarkUsedAsync(record.Id, ct))
+            return Result.Failure("NotFound");
         return Result.Success();
     }
 

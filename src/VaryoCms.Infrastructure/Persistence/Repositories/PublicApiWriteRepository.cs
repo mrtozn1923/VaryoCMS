@@ -200,11 +200,14 @@ public class PublicApiWriteRepository : BaseRepository, IPublicApiWriteRepositor
             transaction: tx, cancellationToken: ct);
         await conn.ExecuteAsync(deleteCmd);
 
+        // Ids come from the request body: only live items of the same tenant can be linked.
         for (int i = 0; i < targetIds.Count; i++)
         {
             var insertCmd = new CommandDefinition(
                 @"INSERT INTO content_field_relations (tenant_id, source_item_id, source_field_id, target_item_id, sort_order)
-                  VALUES (@TenantId, @SourceItemId, @SourceFieldId, @TargetItemId, @SortOrder)",
+                  SELECT @TenantId, @SourceItemId, @SourceFieldId, t.id, @SortOrder
+                  FROM content_items t
+                  WHERE t.id = @TargetItemId AND t.tenant_id = @TenantId AND t.is_deleted = 0",
                 new { TenantId = tenantId, SourceItemId = itemId, SourceFieldId = fieldId, TargetItemId = targetIds[i], SortOrder = i },
                 transaction: tx, cancellationToken: ct);
             await conn.ExecuteAsync(insertCmd);

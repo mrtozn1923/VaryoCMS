@@ -157,7 +157,7 @@ dotnet run --project src/VaryoCms.Web --no-build &
 dotnet test
 
 # Migration uygula (otomatik runner YOK — manuel sqlcmd; migration'lar container'a /migrations mount'lu)
-docker exec varyo_db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "Varyo_Dev2024!" -C \
+docker exec varyo_db bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"' -- -S localhost -U sa -C \
   -d Varyo -i /migrations/NNN_x.sql -b
 # (Tam migration listesi ve adım adım kurulum için: README.md)
 ```

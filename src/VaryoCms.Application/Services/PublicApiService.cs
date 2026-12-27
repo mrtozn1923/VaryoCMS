@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using VaryoCms.Application.Common;
 using VaryoCms.Application.DTOs.Api;
@@ -11,6 +12,8 @@ namespace VaryoCms.Application.Services;
 public class PublicApiService : IPublicApiService
 {
     private const int MaxPageSize = 100;
+    private const int MaxPage = 1_000_000;
+    private const int MaxTextLength = 500;
     private const string PublishedStatus = "published";   // public API only ever exposes published items
 
     // Maps the camelCase public sort key to the internal SQL column name.
@@ -27,7 +30,7 @@ public class PublicApiService : IPublicApiService
     private readonly ITenantStore _tenantStore;
     private readonly IPublicApiRepository _repo;
     private readonly IPublicApiWriteRepository _writeRepo;
-    private readonly IPasswordHasher _passwordHasher;
+    private readonly IApiKeyHasher _keyHasher;
     private readonly IJwtTokenService _jwt;
     private readonly IResponseCache _cache;
     private readonly IAuditLogger _audit;
@@ -36,13 +39,13 @@ public class PublicApiService : IPublicApiService
 
     public PublicApiService(
         ITenantStore tenantStore, IPublicApiRepository repo, IPublicApiWriteRepository writeRepo,
-        IPasswordHasher passwordHasher, IJwtTokenService jwt, IResponseCache cache, IAuditLogger audit,
+        IApiKeyHasher keyHasher, IJwtTokenService jwt, IResponseCache cache, IAuditLogger audit,
         ISubmissionNotifier notifier, MediaSettings mediaSettings)
     {
         _tenantStore = tenantStore;
         _repo = repo;
         _writeRepo = writeRepo;
-        _passwordHasher = passwordHasher;
+        _keyHasher = keyHasher;
         _jwt = jwt;
         _cache = cache;
         _audit = audit;
@@ -59,7 +62,8 @@ public class PublicApiService : IPublicApiService
 
         string lang = string.IsNullOrWhiteSpace(request.Lang) ? tenant.DefaultLanguageCode : request.Lang.Trim();
 
-        int page = config.AllowPagination ? Math.Max(1, request.Page) : 1;
+        // Upper bound keeps (page - 1) * pageSize inside int range (a huge page used to overflow into a SQL error).
+        int page = config.AllowPagination ? Math.Clamp(request.Page, 1, MaxPage) : 1;
         int pageSize = config.AllowPagination
             ? Math.Clamp(request.PageSize, 1, MaxPageSize)
             : MaxPageSize;
@@ -69,12 +73,18 @@ public class PublicApiService : IPublicApiService
         var sort = ResolveSort(request.Sort, config.AllowSorting, visibleFields);
         var filters = ResolveFilters(request.Filters, config.AllowFiltering, visibleFields);
 
-        // Auth has already passed; cache content keyed by the params that affect the response.
-        string filterKey = request.Filters is null || request.Filters.Count == 0
-            ? string.Empty
-            : string.Join("&", request.Filters.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key}={k.Value}"));
+        // Auth has already passed; cache content keyed by the params that affect the response. Only RESOLVED
+        // sort/filters/fields take part: unknown query parameters must not create new cache entries.
+        string sortKey = $"{sort.ItemColumn}{sort.FieldId}{(sort.Desc ? "-" : "+")}";
+        string filterKey = string.Join("&", filters
+            .Select(f => $"{f.FieldId}={Convert.ToString(f.Value, System.Globalization.CultureInfo.InvariantCulture)}")
+            .OrderBy(k => k, StringComparer.Ordinal));
+        HashSet<string>? projection = ParseProjection(request.Fields);
+        string fieldsKey = projection is null
+            ? "*"
+            : string.Join(",", visibleFields.Where(f => projection.Contains(ExternalKey(f.Field.Slug, f.Alias))).Select(f => f.Field.Id));
         string? cacheKey = config.CacheSeconds > 0
-            ? $"api:{tenant.Id}:{config.ContentTypeId}:list:{lang}:{page}:{pageSize}:{request.Sort}:{request.Fields}:{filterKey}"
+            ? $"api:{tenant.Id}:{config.ContentTypeId}:list:{lang}:{page}:{pageSize}:{sortKey}:{fieldsKey}:{filterKey}"
             : null;
         if (cacheKey is not null && _cache.TryGet<ApiListResponse>(cacheKey, out var cachedList) && cachedList is not null)
             return Result<ApiListResponse>.Success(cachedList);
@@ -178,15 +188,19 @@ public class PublicApiService : IPublicApiService
         if (!string.IsNullOrEmpty(credentials.ApiKey) && TryParseApiKey(credentials.ApiKey, out int credId, out string secret))
         {
             string? hash = await _repo.GetApiKeyGrantHashAsync(tenantId, credId, config.ContentTypeId, ct);
-            if (hash is not null && _passwordHasher.Verify(secret, hash))
+            if (hash is not null && _keyHasher.Verify(secret, hash))
             {
+                if (_keyHasher.NeedsUpgrade(hash))
+                    await _repo.UpgradeApiKeyHashAsync(tenantId, credId, hash, _keyHasher.Hash(secret), ct);
                 string name = await _repo.GetCredentialNameAsync(tenantId, credId, ct) ?? credId.ToString();
                 return (true, $"api:{name}");
             }
         }
 
         if (!string.IsNullOrEmpty(credentials.BearerToken)
-            && _jwt.ValidateToken(credentials.BearerToken, tenantSlug, contentTypeSlug))
+            && _jwt.ValidateToken(credentials.BearerToken, tenantSlug, contentTypeSlug)
+            && _jwt.ExtractClaims(credentials.BearerToken).CredentialId is int jwtCredentialId
+            && await _repo.IsJwtCredentialActiveAsync(tenantId, jwtCredentialId, config.ContentTypeId, ct))
             return (true, $"api:jwt:{contentTypeSlug}");
 
         return (false, "api:unknown");
@@ -498,6 +512,7 @@ public class PublicApiService : IPublicApiService
         var (tenant, config, _, credentialIdentity) = (ctx.Tenant!, ctx.Config!, ctx.Error, ctx.CredentialIdentity);
 
         string lang = string.IsNullOrWhiteSpace(body.Lang) ? tenant.DefaultLanguageCode : body.Lang.Trim();
+        if (!IsValidWrite(body, lang, out string? invalid)) return Result<ApiItemDto>.Failure(invalid!);
         string status = ResolveStatus(body.Status);
 
         var fields = await _writeRepo.GetContentTypeFieldsAsync(tenant.Id, config.ContentTypeId, ct);
@@ -573,6 +588,7 @@ public class PublicApiService : IPublicApiService
         if (existing is null) return Result<ApiItemDto>.Failure("NotFound");
 
         string lang = string.IsNullOrWhiteSpace(body.Lang) ? tenant.DefaultLanguageCode : body.Lang.Trim();
+        if (!IsValidWrite(body, lang, out string? invalid)) return Result<ApiItemDto>.Failure(invalid!);
         string status = ResolveStatus(body.Status, existing.Status);
 
         var fields = await _writeRepo.GetContentTypeFieldsAsync(tenant.Id, config.ContentTypeId, ct);
@@ -645,6 +661,17 @@ public class PublicApiService : IPublicApiService
             tenantIdOverride: tenant.Id, userEmailOverride: credentialIdentity, ct: ct);
 
         return Result.Success();
+    }
+
+    // Column limits (language_code CHAR(5), title/slug NVARCHAR(500)): checked here so bad input is a 400,
+    // not a truncation error from SQL Server.
+    private static bool IsValidWrite(ApiWriteRequest body, string lang, out string? error)
+    {
+        error = !Regex.IsMatch(lang, "^[A-Za-z]{2}(-[A-Za-z]{2})?$") ? "Validation: Invalid language code."
+            : body.Title?.Length > MaxTextLength ? $"Validation: Title is longer than {MaxTextLength} characters."
+            : body.Slug?.Length > MaxTextLength ? $"Validation: Slug is longer than {MaxTextLength} characters."
+            : null;
+        return error is null;
     }
 
     // Resolves + auth for write operations: credentials are ALWAYS required (no is_public bypass).

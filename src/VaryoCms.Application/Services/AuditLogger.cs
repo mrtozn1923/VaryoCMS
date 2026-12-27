@@ -57,6 +57,7 @@ public class AuditLogger : IAuditLogger
                 MetadataJson  = metadata is not null
                     ? JsonSerializer.Serialize(metadata)
                     : null,
+                IpAddress     = _user.IpAddress,
             };
 
             await _repo.InsertAsync(entry, ct);

@@ -79,7 +79,7 @@ Based on `api_configurations.auth_type`:
 | Type | Header | Notes |
 |---|---|---|
 | `None` | — | Public (`is_public = 1`). Requires allow_read=1 in config. |
-| `ApiKey` | `X-API-Key: vk_{credId}_{secret}` | Credential id embedded in key; BCrypt Verify in O(1) |
+| `ApiKey` | `X-API-Key: vk_{credId}_{secret}` | Credential id embedded in key; one hash check, O(1) |
 | `JWT` | `Authorization: Bearer {token}` | CMS-issued HS256 token |
 
 ### API Key Format
@@ -90,8 +90,8 @@ vk_{credentialId}_{plaintext-secret}
 
 - `credentialId` = `api_credentials.id` (int)  
 - `plaintext-secret` = random string set when credential was created  
-- Stored as BCrypt hash in `api_credentials.api_key`  
-- On verify: parse id → load hash → `BCrypt.Verify(secret, hash)`
+- Stored as `sha256:<hex>` in `api_credentials.api_key` (legacy BCrypt values are re-hashed on first use)  
+- On verify: parse id → load hash → `IApiKeyHasher.Verify(secret, hash)`
 
 ### JWT Model
 
@@ -99,7 +99,8 @@ The CMS issues and validates tokens (not an external IdP).
 
 - Signed HS256 with `Jwt:SigningKey` from `appsettings.json`  
 - Claims: `tenant` (slug) + one or more `ct` (content-type slug)  
-- Expiry: 365 days (configurable)  
+- Claims: tenant, content type slugs, credential id (`cid`); checked against the credential on every request, so deactivating or deleting it revokes the token  
+- Expiry: `ApiCredentialService.JwtLifetimeDays`  
 - Validated: signature + issuer + expiry + tenant/ct claim match  
 - Stateless (no DB storage)
 

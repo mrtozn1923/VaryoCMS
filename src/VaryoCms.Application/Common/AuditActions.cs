@@ -42,6 +42,7 @@ public static class AuditActions
     public const string ApiCredentialCreated = "ApiCredential.Created";
     public const string ApiCredentialUpdated = "ApiCredential.Updated";
     public const string ApiCredentialRotated = "ApiCredential.Rotated";
+    public const string ApiTokenIssued = "ApiCredential.TokenIssued";
     public const string ApiCredentialDeleted = "ApiCredential.Deleted";
 
     public const string ApiAuthFailed              = "Api.AuthFailed";

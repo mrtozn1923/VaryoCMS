@@ -12,14 +12,13 @@ namespace VaryoCms.Application.Services;
 
 public class ApiCredentialService : IApiCredentialService
 {
-    // JWTs are stateless (no per-token DB record), so an issued token can't be individually revoked
-    // before it expires — only the shorter lifetime bounds a leaked token's window. Reduced from 365d.
-    // For hard revocation, prefer the ApiKey credential type (checked against is_active/is_deleted per request).
+    // A single token cannot be revoked on its own, but it carries its credential id: deactivating or deleting
+    // the credential (or removing the content-type grant) rejects its tokens on the next request.
     private const int JwtLifetimeDays = 90;
 
     private readonly IApiCredentialRepository _credRepo;
     private readonly IContentTypeRepository _contentTypes;
-    private readonly IPasswordHasher _passwordHasher;
+    private readonly IApiKeyHasher _keyHasher;
     private readonly IJwtTokenService _jwt;
     private readonly ITenantContext _tenant;
     private readonly IStringLocalizer<SharedResource> _t;
@@ -28,7 +27,7 @@ public class ApiCredentialService : IApiCredentialService
     public ApiCredentialService(
         IApiCredentialRepository credRepo,
         IContentTypeRepository contentTypes,
-        IPasswordHasher passwordHasher,
+        IApiKeyHasher keyHasher,
         IJwtTokenService jwt,
         ITenantContext tenant,
         IStringLocalizer<SharedResource> t,
@@ -36,7 +35,7 @@ public class ApiCredentialService : IApiCredentialService
     {
         _credRepo = credRepo;
         _contentTypes = contentTypes;
-        _passwordHasher = passwordHasher;
+        _keyHasher = keyHasher;
         _jwt = jwt;
         _tenant = tenant;
         _t = t;
@@ -128,7 +127,7 @@ public class ApiCredentialService : IApiCredentialService
                 // Generate key with id-prefix format: vk_{id}_{secret}
                 string secret = GenerateSecret();
                 string fullKey = $"vk_{credId}_{secret}";
-                await _credRepo.UpdateApiKeyAsync(credId, _passwordHasher.Hash(secret), ct);
+                await _credRepo.UpdateApiKeyAsync(credId, _keyHasher.Hash(secret), ct);
                 plaintextKey = fullKey;
             }
         }
@@ -160,7 +159,7 @@ public class ApiCredentialService : IApiCredentialService
 
         string secret = GenerateSecret();
         string fullKey = $"vk_{credentialId}_{secret}";
-        await _credRepo.UpdateApiKeyAsync(credentialId, _passwordHasher.Hash(secret), ct);
+        await _credRepo.UpdateApiKeyAsync(credentialId, _keyHasher.Hash(secret), ct);
         await _audit.LogAsync(AuditActions.ApiCredentialRotated, "ApiCredential", credentialId,
             entityName: found.Value.Credential.Name, ct: ct);
         return Result<string>.Success(fullKey);
@@ -170,7 +169,7 @@ public class ApiCredentialService : IApiCredentialService
     {
         var found = await _credRepo.GetByIdAsync(credentialId, ct);
         if (found is null) return Result<string>.Failure(_t["Err.CredentialNotFound"]);
-        if (found.Value.Credential.AuthType != ApiAuthType.JWT)
+        if (found.Value.Credential.AuthType != ApiAuthType.JWT || !found.Value.Credential.IsActive)
             return Result<string>.Failure(_t["Err.CredentialJwtOnly"]);
 
         // Load the slugs for all granted content types — the JWT covers all of them.
@@ -178,7 +177,9 @@ public class ApiCredentialService : IApiCredentialService
         var grantedIds = new HashSet<int>(found.Value.ContentTypeIds);
         var slugs = contentTypes.Where(c => grantedIds.Contains(c.Id)).Select(c => c.Slug).ToList();
 
-        string token = _jwt.IssueToken(_tenant.TenantSlug, slugs, TimeSpan.FromDays(JwtLifetimeDays));
+        string token = _jwt.IssueToken(_tenant.TenantSlug, slugs, TimeSpan.FromDays(JwtLifetimeDays), credentialId);
+        await _audit.LogAsync(AuditActions.ApiTokenIssued, "ApiCredential", credentialId,
+            entityName: found.Value.Credential.Name, ct: ct);
         return Result<string>.Success(token);
     }
 

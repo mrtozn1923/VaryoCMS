@@ -33,7 +33,10 @@ public class SystemAuthService : ISystemAuthService
 
         var admin = await _admins.GetByEmailAsync(email.Trim(), ct);
         if (admin is null || !admin.IsActive)
+        {
+            _passwordHasher.Verify(password, DummyPasswordHash.Value);
             return Result<AuthenticatedSystemAdminDto>.Failure(_t["Err.AuthInvalid"]);
+        }
 
         if (!_passwordHasher.Verify(password, admin.PasswordHash))
             return Result<AuthenticatedSystemAdminDto>.Failure(_t["Err.AuthInvalid"]);

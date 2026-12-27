@@ -35,6 +35,7 @@ public class AuthService : IAuthService
         var user = await _users.GetByEmailAsync(email.Trim(), ct);
         if (user is null || !user.IsActive)
         {
+            _passwordHasher.Verify(password, DummyPasswordHash.Value);
             // Best-effort: audit logger needs tenant context — if unresolved, it will use TenantId=0.
             await _audit.LogAsync(AuditActions.LoginFailed, entityName: email, ct: ct);
             return Result<AuthenticatedUserDto>.Failure(_t["Err.AuthInvalid"]);

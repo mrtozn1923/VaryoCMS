@@ -1,4 +1,5 @@
 using Dapper;
+using VaryoCms.Application.Interfaces;
 using VaryoCms.Domain.Entities;
 using VaryoCms.Domain.Interfaces.Repositories;
 
@@ -6,17 +7,22 @@ namespace VaryoCms.Infrastructure.Persistence.Repositories;
 
 public class TenantEmailSettingsRepository : BaseRepository, ITenantEmailSettingsRepository
 {
-    public TenantEmailSettingsRepository(IDbConnectionFactory connectionFactory) : base(connectionFactory) { }
+    private readonly ISecretProtector _protector;
+
+    public TenantEmailSettingsRepository(IDbConnectionFactory connectionFactory, ISecretProtector protector)
+        : base(connectionFactory) => _protector = protector;
 
     public async Task<TenantEmailSettings?> GetByTenantIdAsync(int tenantId, CancellationToken ct = default)
     {
         using var conn = CreateConnection();
-        return await conn.QueryFirstOrDefaultAsync<TenantEmailSettings>(new CommandDefinition(
+        var settings = await conn.QueryFirstOrDefaultAsync<TenantEmailSettings>(new CommandDefinition(
             @"SELECT tenant_id, email_verification_enabled, smtp_host, smtp_port, smtp_use_ssl,
                      smtp_user, smtp_password, from_address, from_name,
                      code_expiry_minutes, max_attempts, updated_at
               FROM tenant_email_settings WHERE tenant_id = @TenantId",
             new { TenantId = tenantId }, cancellationToken: ct));
+        if (settings is not null) settings.SmtpPassword = _protector.Unprotect(settings.SmtpPassword);
+        return settings;
     }
 
     public async Task UpsertAsync(TenantEmailSettings s, CancellationToken ct = default)
@@ -41,7 +47,7 @@ public class TenantEmailSettingsRepository : BaseRepository, ITenantEmailSetting
             new
             {
                 s.TenantId, s.EmailVerificationEnabled, s.SmtpHost, s.SmtpPort, s.SmtpUseSsl,
-                s.SmtpUser, s.SmtpPassword, s.FromAddress, s.FromName, s.CodeExpiryMinutes, s.MaxAttempts
+                s.SmtpUser, SmtpPassword = _protector.Protect(s.SmtpPassword), s.FromAddress, s.FromName, s.CodeExpiryMinutes, s.MaxAttempts
             },
             cancellationToken: ct));
     }

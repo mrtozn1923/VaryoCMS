@@ -29,6 +29,17 @@ public class ImageProcessor : IImageProcessor
         }
     }
 
+    // A few KB of compressed data can expand to gigabytes of pixels; read the header first and refuse.
+    private const long MaxPixels = 60_000_000;
+
+    private static void EnsureDecodable(byte[] bytes)
+    {
+        using var data = SKData.CreateCopy(bytes);
+        using SKCodec? codec = SKCodec.Create(data);
+        if (codec is null || (long)codec.Info.Width * codec.Info.Height > MaxPixels)
+            throw new InvalidOperationException("Could not decode image.");
+    }
+
     public CroppedImage Crop(Stream input, int x, int y, int width, int height)
     {
         // Buffer once: SkiaSharp needs the stream for format detection and then again for decoding.
@@ -38,6 +49,7 @@ public class ImageProcessor : IImageProcessor
 
         SKEncodedImageFormat format = DetectFormat(bytes);
 
+        EnsureDecodable(bytes);
         using SKBitmap? source = SKBitmap.Decode(bytes);
         if (source is null) throw new InvalidOperationException("Could not decode image.");
 

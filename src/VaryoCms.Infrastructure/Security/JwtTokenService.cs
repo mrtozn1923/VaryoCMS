@@ -11,6 +11,7 @@ public class JwtTokenService : IJwtTokenService
 {
     private const string TenantClaim = "tenant";
     private const string ContentTypeClaim = "ct";
+    private const string CredentialClaim = "cid";
 
     private readonly SymmetricSecurityKey _key;
     private readonly string _issuer;
@@ -19,14 +20,21 @@ public class JwtTokenService : IJwtTokenService
     {
         if (string.IsNullOrWhiteSpace(signingKey) || Encoding.UTF8.GetByteCount(signingKey) < 32)
             throw new InvalidOperationException("Jwt:SigningKey must be configured and at least 32 bytes long.");
+        // The example value from docker/.env.example is public: anyone could sign tokens with it.
+        if (signingKey.StartsWith("change_me", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Jwt:SigningKey still has the example value; generate a random key.");
         _key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey));
         _issuer = issuer;
     }
 
-    public string IssueToken(string tenantSlug, IReadOnlyCollection<string> contentTypeSlugs, TimeSpan lifetime)
+    public string IssueToken(string tenantSlug, IReadOnlyCollection<string> contentTypeSlugs, TimeSpan lifetime, int credentialId)
     {
         // Each content type slug becomes a separate "ct" claim; token covers all of them.
-        var claims = new List<Claim> { new Claim(TenantClaim, tenantSlug) };
+        var claims = new List<Claim>
+        {
+            new Claim(TenantClaim, tenantSlug),
+            new Claim(CredentialClaim, credentialId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        };
         foreach (string slug in contentTypeSlugs)
             claims.Add(new Claim(ContentTypeClaim, slug));
 
@@ -75,10 +83,10 @@ public class JwtTokenService : IJwtTokenService
         }
     }
 
-    public (bool IsValid, string? TenantSlug, IReadOnlyList<string> ContentTypeSlugs) ExtractClaims(string token)
+    public (bool IsValid, string? TenantSlug, IReadOnlyList<string> ContentTypeSlugs, int? CredentialId) ExtractClaims(string token)
     {
         if (string.IsNullOrWhiteSpace(token))
-            return (false, null, Array.Empty<string>());
+            return (false, null, Array.Empty<string>(), null);
 
         var parameters = new TokenValidationParameters
         {
@@ -99,11 +107,12 @@ public class JwtTokenService : IJwtTokenService
             var principal = new JwtSecurityTokenHandler().ValidateToken(token, parameters, out _);
             string? tenant = principal.FindFirst(TenantClaim)?.Value;
             var ctSlugs = principal.FindAll(ContentTypeClaim).Select(c => c.Value).ToList();
-            return (true, tenant, ctSlugs);
+            int? credentialId = int.TryParse(principal.FindFirst(CredentialClaim)?.Value, out int id) ? id : null;
+            return (true, tenant, ctSlugs, credentialId);
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
         {
-            return (false, null, Array.Empty<string>());
+            return (false, null, Array.Empty<string>(), null);
         }
     }
 }

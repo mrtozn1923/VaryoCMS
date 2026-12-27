@@ -19,7 +19,9 @@ public class SmtpEmailSender : IEmailSender
         using var client = new SmtpClient();
         var socketOptions = settings.SmtpUseSsl
             ? SecureSocketOptions.SslOnConnect
-            : SecureSocketOptions.StartTlsWhenAvailable;
+            : IsLoopback(settings.SmtpHost)
+                ? SecureSocketOptions.StartTlsWhenAvailable   // local mail catcher in development
+                : SecureSocketOptions.StartTls;               // refuse to send codes and passwords in clear text
 
         await client.ConnectAsync(settings.SmtpHost, settings.SmtpPort, socketOptions, ct);
 
@@ -29,4 +31,8 @@ public class SmtpEmailSender : IEmailSender
         await client.SendAsync(message, ct);
         await client.DisconnectAsync(true, ct);
     }
+
+    private static bool IsLoopback(string host)
+        => string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+           || (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
 }

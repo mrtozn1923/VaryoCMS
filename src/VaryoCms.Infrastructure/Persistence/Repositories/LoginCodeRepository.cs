@@ -39,12 +39,13 @@ public class LoginCodeRepository : BaseRepository, ILoginCodeRepository
             cancellationToken: ct));
     }
 
-    public async Task<bool> IncrementAttemptsAsync(long id, CancellationToken ct = default)
+    public async Task<bool> TryConsumeAttemptAsync(long id, int maxAttempts, CancellationToken ct = default)
     {
         using var conn = CreateConnection();
         return await conn.ExecuteAsync(new CommandDefinition(
-            "UPDATE login_codes SET attempts = attempts + 1 WHERE id = @Id",
-            new { Id = id }, cancellationToken: ct)) > 0;
+            @"UPDATE login_codes SET attempts = attempts + 1
+              WHERE id = @Id AND attempts < @MaxAttempts AND used_at IS NULL AND expires_at > GETUTCDATE()",
+            new { Id = id, MaxAttempts = maxAttempts }, cancellationToken: ct)) > 0;
     }
 
     public async Task<bool> MarkUsedAsync(long id, CancellationToken ct = default)

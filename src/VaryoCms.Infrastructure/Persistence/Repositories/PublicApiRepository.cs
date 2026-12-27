@@ -245,7 +245,7 @@ public class PublicApiRepository : BaseRepository, IPublicApiRepository
     public async Task<string?> GetApiKeyGrantHashAsync(
         int tenantId, int credentialId, int contentTypeId, CancellationToken ct = default)
     {
-        // Returns the BCrypt hash for the given credential if it is active, not deleted,
+        // Returns the stored key hash for the given credential if it is active, not deleted,
         // covers contentTypeId, and belongs to the tenant. Returns null when no match.
         using var conn = CreateConnection();
         var command = new CommandDefinition(
@@ -279,6 +279,33 @@ public class PublicApiRepository : BaseRepository, IPublicApiRepository
             cancellationToken: ct);
         var rows = await conn.QueryAsync<string>(command);
         return rows.AsList();
+    }
+
+    public async Task UpgradeApiKeyHashAsync(
+        int tenantId, int credentialId, string oldHash, string newHash, CancellationToken ct = default)
+    {
+        using var conn = CreateConnection();
+        await conn.ExecuteAsync(new CommandDefinition(
+            @"UPDATE api_credentials SET api_key = @NewHash
+              WHERE id = @CredentialId AND tenant_id = @TenantId AND api_key = @OldHash",
+            new { CredentialId = credentialId, TenantId = tenantId, OldHash = oldHash, NewHash = newHash },
+            cancellationToken: ct));
+    }
+
+    public async Task<bool> IsJwtCredentialActiveAsync(
+        int tenantId, int credentialId, int? contentTypeId, CancellationToken ct = default)
+    {
+        using var conn = CreateConnection();
+        return await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            @"SELECT COUNT(1) FROM api_credentials c
+              WHERE c.id = @CredentialId AND c.tenant_id = @TenantId AND c.auth_type = 'JWT'
+                AND c.is_active = 1 AND c.is_deleted = 0
+                AND (@ContentTypeId IS NULL OR EXISTS (
+                    SELECT 1 FROM api_credential_content_types j
+                    WHERE j.api_credential_id = c.id AND j.tenant_id = c.tenant_id
+                      AND j.content_type_id = @ContentTypeId))",
+            new { CredentialId = credentialId, TenantId = tenantId, ContentTypeId = contentTypeId },
+            cancellationToken: ct)) > 0;
     }
 
     public async Task<string?> GetCredentialNameAsync(int tenantId, int credentialId, CancellationToken ct = default)

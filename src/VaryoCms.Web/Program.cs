@@ -4,7 +4,9 @@ using VaryoCms.Application;
 using VaryoCms.Application.Interfaces;
 using VaryoCms.Infrastructure;   // composition root ONLY — AddInfrastructure(); no Infrastructure types used elsewhere in Web
 using VaryoCms.Web.Contexts;
+using VaryoCms.Web.HostedServices;
 using VaryoCms.Web.Middleware;
+using VaryoCms.Web.Support;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
 using Serilog;
@@ -40,7 +42,12 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.Razor.RazorViewEngineOptions
 });
 
 // Allow the antiforgery token via header so AJAX (e.g. field reorder PATCH) can be validated.
-builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    // Not Always: antiforgery throws on plain HTTP then, which would break a first run without TLS.
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
 
 // In-memory cache backs the public API rate limiter.
 builder.Services.AddMemoryCache();
@@ -50,17 +57,17 @@ builder.Services.AddMemoryCache();
 // wouldn't isolate brute-force per source — so we key the partition on the remote IP.
 builder.Services.AddRateLimiter(opts =>
 {
-    opts.AddPolicy("login", httpContext =>
-    {
-        string partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 10,
-            Window = TimeSpan.FromMinutes(5),
-            QueueLimit = 0,
-            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-        });
-    });
+    // The emailed-code step has its own allowance so mistyped codes do not use up password attempts.
+    foreach (string policy in new[] { "login", "login-code" })
+        opts.AddPolicy(policy, httpContext => RateLimitPartition.GetFixedWindowLimiter(
+            ClientKey.From(httpContext.Connection.RemoteIpAddress),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            }));
     opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 });
 
@@ -80,6 +87,8 @@ builder.Services
         options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
+        // Revocable sessions: see SessionStampValidator.
+        options.Events.OnValidatePrincipal = SessionStampValidator.ValidateAsync;
     });
 
 // Application services + validators, then data access. Registered at the composition root.
@@ -96,6 +105,11 @@ builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantCon
 builder.Services.AddScoped<LanguageContext>();
 builder.Services.AddScoped<ILanguageContext>(sp => sp.GetRequiredService<LanguageContext>());
 // ITenantStore is provided by AddInfrastructure (Dapper TenantStore).
+
+builder.Services.AddSingleton<IPendingLoginStore, PendingLoginStore>();
+
+builder.Services.AddHostedService<MaintenanceWorker>();
+if (!builder.Environment.IsDevelopment()) builder.Services.AddHostedService<StartupSecurityCheck>();
 
 // Web-side view-model composition helpers.
 builder.Services.AddScoped<VaryoCms.Web.Support.ContentItemFormFactory>();
@@ -124,22 +138,26 @@ if (!app.Environment.IsDevelopment())
 }
 
 // Security headers — applied to every response before routing.
+const string tinyMce = "https://cdn.jsdelivr.net/npm/tinymce@7.9.3/";
 app.Use(async (context, next) =>
 {
     context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
     context.Response.Headers.Append("X-Frame-Options", "SAMEORIGIN");
-    context.Response.Headers.Append("X-XSS-Protection", "1; mode=block");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
     context.Response.Headers.Append("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    // TinyMCE (RichText editor) and Monaco (CodeSnippet/JSON) require unsafe-inline.
-    // cdn.jsdelivr.net serves TinyMCE; cdnjs.cloudflare.com serves Monaco.
+    // TinyMCE and the inline page scripts require unsafe-inline. The only third-party script source is one
+    // exact TinyMCE version: allowing the whole CDN host would let an injected tag load any npm package.
+    // Keep the version in sync with Views/Shared/_TinyMceScript.cshtml.
     context.Response.Headers.Append("Content-Security-Policy",
         "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; " +
-        "style-src 'self' 'unsafe-inline' cdn.jsdelivr.net rsms.me fonts.googleapis.com; " +
-        "font-src 'self' cdn.jsdelivr.net rsms.me fonts.gstatic.com; " +
+        $"script-src 'self' 'unsafe-inline' {tinyMce}; " +
+        $"style-src 'self' 'unsafe-inline' {tinyMce} fonts.googleapis.com; " +
+        "font-src 'self' fonts.gstatic.com; " +
         "img-src 'self' data: blob:; " +
         "connect-src 'self'; " +
+        "object-src 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'; " +
         "frame-ancestors 'none'");
     await next();
 });
@@ -159,6 +177,8 @@ app.UseStaticFiles(new StaticFileOptions
         {
             ctx.Context.Response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'";
             ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            // Stored names are unique and never reused (cropping writes a new file), so clients may keep them.
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
         }
     }
 });
@@ -184,11 +204,13 @@ app.UseMiddleware<TenantAccessGuardMiddleware>();
 
 app.UseAuthorization();
 
-// Serilog request logging: only 4xx/5xx reach the SQL sink (200/3xx stay at Debug and are filtered).
+// Serilog request logging: 4xx/5xx reach the SQL sink, 200/3xx stay at Debug and are filtered. 404 is
+// Information (console only): scanners produce thousands of them and would fill the database.
 app.UseSerilogRequestLogging(opts =>
 {
     opts.GetLevel = (http, _, ex) =>
         ex is not null || http.Response.StatusCode >= 500 ? LogEventLevel.Error
+        : http.Response.StatusCode == 404                 ? LogEventLevel.Information
         : http.Response.StatusCode >= 400                 ? LogEventLevel.Warning
         : LogEventLevel.Debug;
 
@@ -210,7 +232,7 @@ app.UseSerilogRequestLogging(opts =>
     };
 });
 
-// Rate limiting applies only to /api/v1 routes (self-filtered inside the middleware).
+// Rate limiting applies only to /api routes (self-filtered inside the middleware).
 app.UseMiddleware<VaryoCms.Web.Middleware.ApiRateLimitMiddleware>();
 
 app.MapControllerRoute(

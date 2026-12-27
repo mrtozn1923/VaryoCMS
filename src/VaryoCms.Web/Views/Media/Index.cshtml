@@ -12,7 +12,7 @@
     };
 }
 
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" />
+<link rel="stylesheet" href="~/lib/cropperjs/cropper.min.css" asp-append-version="true" />
 
 @if (TempData["MediaMsg"] is string mediaMsg)
 {
@@ -222,7 +222,7 @@ else
 </div>
 
 @section Scripts {
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+    <script src="~/lib/cropperjs/cropper.min.js" asp-append-version="true"></script>
     <script src="~/js/media-editor.js" asp-append-version="true"></script>
     <script>
     // XSS-safe helper: renders an error alert using DOM methods so user-supplied text is never injected as HTML.

@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.0] - 2026-12-27
+
+Security hardening release. No database migration is needed.
+
+### Upgrade notes
+- **Everyone signs in once more** after the update: older session cookies carry no session stamp and are rejected.
+- **JWT credentials: issue new tokens.** Tokens created before this version carry no credential id, cannot be revoked and are therefore rejected. API keys (`vk_…`) keep working.
+- **Docker:** `docker/.env` is now required (`DB_PASSWORD`, `JWT_SIGNING_KEY`), ports are published on `127.0.0.1` only, and the image runs as an unprivileged user. An existing uploads volume created by an older image must be handed over once: `docker run --rm -v <project>_varyo_uploads:/u alpine chown -R 1654 /u`.
+- **SMTP servers must offer STARTTLS** (or implicit TLS); only `localhost` may stay unencrypted.
+- `/api/docs/{tenant}/manifest` no longer accepts `?credential=`; send `X-API-Key` or `Authorization: Bearer`.
+
+### Security
+- **Login codes**: attempts are spent with one atomic update before the code is checked, so parallel guesses cannot exceed the limit; a code can be redeemed once. The account being verified comes from an encrypted, short-lived cookie set by the password step instead of a form field, and the code step has its own rate limit. The code is always sent to the stored address.
+- **Sessions can be revoked**: the auth cookie carries a stamp of the account's password, role and active flag. Changing any of them, or deleting the account, ends its sessions within a minute; changing your own password signs out your other devices. SystemAdmin sessions are never persistent.
+- **API keys are stored as SHA-256** (256-bit random secrets do not need a slow hash). BCrypt on every anonymous API request was a CPU-exhaustion vector. Existing keys keep working and are re-hashed on first use.
+- **JWT credentials are revocable**: tokens carry their credential id; deactivating or deleting the credential, or removing the content type, rejects them immediately. Issuing a token is audited.
+- **API rate limiter** counts by resolved content type (changing the letter case of a slug no longer resets the limit), groups IPv6 clients by /64, covers `/api/docs`, and puts unknown slugs in one shared bucket that stops before the database.
+- **Content Security Policy**: scripts are allowed only from the site itself and one exact, integrity-checked TinyMCE version; `object-src`, `base-uri` and `form-action` added. Sortable, Cropper and the API Explorer styles are served locally.
+- SMTP passwords are encrypted at rest with Data Protection (existing values are encrypted on the next save).
+- Unknown accounts take as long to reject as wrong passwords; audit entries record the client address; SystemAdmin sign-ins and failures are logged.
+- The recent-activity list on the dashboard is shown to admins only.
+- Startup fails with the example `Jwt:SigningKey`, and logs a critical message while the seeded SystemAdmin still has its public default password.
+- Crop refuses images above 60 megapixels; API writes validate language, title and slug lengths and link only live items of the same tenant.
+- jquery-validation 1.19.5 → 1.22.1; Testcontainers 3.10 → 4.17 (tests only).
+
+### Performance
+- Authenticated public API requests no longer spend a BCrypt verification (hundreds of milliseconds of CPU each on a small server).
+- Uploaded files are served with a one-year immutable cache header (stored names are unique).
+- API response cache keys use only resolved sort, filter and field values, so unknown query parameters no longer create cache entries.
+
+### Added
+- Daily maintenance: application logs older than `Maintenance:LogRetentionDays` (default 90, 0 = keep) and expired login codes are deleted. Audit logs are not touched.
+
+### Changed
+- 404 responses are logged at Information level and no longer reach the SQL log table.
+
+### Fixed
+- A very large `page` value overflowed into a SQL error; it is now clamped.
+
 ## [1.6.0] - 2026-12-27
 
 ### Changed

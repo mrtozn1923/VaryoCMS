@@ -40,8 +40,15 @@ public interface IPublicApiRepository
         int tenantId, IReadOnlyList<int> mediaIds, CancellationToken ct = default);
 
     // Credential grant lookup for ApiKey auth: verifies that credentialId is active, covers contentTypeId,
-    // and returns the BCrypt hash for verification. Returns null when no matching active grant exists.
+    // and returns the stored key hash for verification. Returns null when no matching active grant exists.
     Task<string?> GetApiKeyGrantHashAsync(int tenantId, int credentialId, int contentTypeId, CancellationToken ct = default);
+
+    // Replaces a legacy key hash after a successful verification. Compares the old value so a key rotated
+    // in the meantime is never overwritten.
+    Task UpgradeApiKeyHashAsync(int tenantId, int credentialId, string oldHash, string newHash, CancellationToken ct = default);
+
+    // True while a JWT credential is active and (when given) still grants the content type.
+    Task<bool> IsJwtCredentialActiveAsync(int tenantId, int credentialId, int? contentTypeId, CancellationToken ct = default);
 
     // Returns content type ids granted by a given JWT credential (for multi-content-type JWT validation).
     Task<IReadOnlyList<string>> GetCredentialContentTypeSlugsAsync(int tenantId, int credentialId, CancellationToken ct = default);
