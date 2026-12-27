@@ -15,6 +15,7 @@ public class MediaService : IMediaService
     private readonly IMediaRepository _repository;
     private readonly IFileStorageService _storage;
     private readonly IImageProcessor _imageProcessor;
+    private readonly IImageVariantService _imageVariants;
     private readonly ITenantContext _tenant;
     private readonly IStringLocalizer<SharedResource> _t;
     private readonly IAuditLogger _audit;
@@ -22,13 +23,14 @@ public class MediaService : IMediaService
 
     public MediaService(
         IMediaRepository repository, IFileStorageService storage,
-        IImageProcessor imageProcessor, ITenantContext tenant,
+        IImageProcessor imageProcessor, IImageVariantService imageVariants, ITenantContext tenant,
         IStringLocalizer<SharedResource> t, IAuditLogger audit,
         MediaSettings mediaSettings)
     {
         _repository = repository;
         _storage = storage;
         _imageProcessor = imageProcessor;
+        _imageVariants = imageVariants;
         _tenant = tenant;
         _t = t;
         _audit = audit;
@@ -89,6 +91,7 @@ public class MediaService : IMediaService
         int id = await _repository.CreateAsync(asset, ct);
         asset.Id = id;
         await _audit.LogAsync(AuditActions.MediaUploaded, "Media", id, entityName: originalFileName, ct: ct);
+        if (mediaType == "image") await _imageVariants.CreateAllAsync(stored.RelativePath);
         return Result<MediaAssetDto>.Success(MapToDto(asset));
     }
 
@@ -157,6 +160,7 @@ public class MediaService : IMediaService
         asset.Height = cropped.Height;
         asset.FileSizeBytes = stored.SizeBytes;
         await _audit.LogAsync(AuditActions.MediaCropped, "Media", id, entityName: asset.OriginalName, ct: ct);
+        await _imageVariants.CreateAllAsync(stored.RelativePath);
         return Result<MediaAssetDto>.Success(MapToDto(asset));
     }
 

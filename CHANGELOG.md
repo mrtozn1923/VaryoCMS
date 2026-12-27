@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.1] - 2026-12-27
+
+No database migration is needed.
+
+### Changed
+- **Small image versions are created at upload** (and after a crop) instead of on the first request, so the first visitor does not wait for them. A version that is missing, e.g. for an older upload, is still created on its first request.
+
 ## [1.8.0] - 2026-12-27
 
 No database migration is needed.

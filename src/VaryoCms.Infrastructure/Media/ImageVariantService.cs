@@ -62,6 +62,12 @@ public sealed partial class ImageVariantService : IImageVariantService
         }
     }
 
+    public async Task CreateAllAsync(string uploadPath)
+    {
+        // One after the other, so a bulk upload leaves room for visitors' requests.
+        foreach (int width in _widths) await GetPathAsync(uploadPath, width);
+    }
+
     private async Task<string?> CreateAsync(string source, string target, int width)
     {
         if (!await _gate.WaitAsync(QueueTimeout)) return null;

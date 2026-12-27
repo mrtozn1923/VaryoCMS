@@ -152,6 +152,11 @@ public sealed class KestrelWebAppFactory : IAsyncLifetime
 
         builder.Services.AddSingleton<IFileStorageService>(
             new LocalFileStorageService(webRoot, "/uploads"));
+        builder.Services.AddSingleton<IImageVariantService>(sp => new VaryoCms.Infrastructure.Media.ImageVariantService(
+            webRoot, AppContext.BaseDirectory,
+            sp.GetRequiredService<VaryoCms.Application.Common.MediaSettings>(),
+            sp.GetRequiredService<IImageProcessor>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<VaryoCms.Infrastructure.Media.ImageVariantService>>()));
 
         // --- Build app ---
         _app = builder.Build();

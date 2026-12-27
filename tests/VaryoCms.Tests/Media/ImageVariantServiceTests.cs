@@ -112,6 +112,29 @@ public sealed class ImageVariantServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateAll_WritesEveryOfferedWidth()
+    {
+        File.WriteAllBytes(Original, TestImages.Noise(1000, 500));
+
+        await Create().CreateAllAsync(Url);
+
+        Assert.True(new FileInfo(Cached(480)).Length > 0);
+        Assert.True(new FileInfo(Cached(800)).Length > 0);
+        Assert.Equal(0, new FileInfo(Cached(1200)).Length);   // not wider than 1200: the original is served
+        Assert.Equal(0, new FileInfo(Cached(1600)).Length);
+    }
+
+    [Fact]
+    public async Task CreateAll_IgnoresUnreadableImages()
+    {
+        File.WriteAllText(Original, "not an image");
+
+        await Create().CreateAllAsync(Url);
+
+        Assert.Null(await Create().GetPathAsync(Url, 480));
+    }
+
+    [Fact]
     public async Task UnwritableCache_FallsBackToTheOriginal()
     {
         File.WriteAllBytes(Original, TestImages.Noise(1000, 500));

@@ -201,7 +201,8 @@ Append `?w=<pixels>` to an image URL to get a smaller WebP version, e.g. for `sr
      sizes="(min-width: 1024px) 400px, 100vw" alt="...">
 ```
 
-- Versions are created on the first request and kept in `media-cache/`. Editors do nothing, and images uploaded earlier work too.
+- Versions are created when an image is uploaded or cropped and kept in `media-cache/`. Editors do nothing. For images
+  uploaded before v1.8.1, or after clearing the folder, a missing version is created on its first request.
 - The width is rounded up to the next entry of `Media:VariantWidths` (default 480, 800, 1200, 1600).
   `Media:VariantCachePath` moves the folder.
 - The original file is returned when it is no wider than the requested size, when more than the largest entry is

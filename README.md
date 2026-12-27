@@ -3,7 +3,7 @@
 **Multi-tenant, multilingual headless Content Management System**  
 Built with ASP.NET Core 10 · Dapper · SQL Server · Docker
 
-> **v1.8.0** — Responsive images: uploads are optimised without visible loss, and `?w=800` on any image returns a smaller WebP version. v1.7.0 was a security hardening release; see the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
+> **v1.8.1** — Responsive images: uploads are optimised without visible loss, small WebP versions are created at upload, and `?w=800` on any image returns the fitting one. v1.7.0 was a security hardening release; see the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
