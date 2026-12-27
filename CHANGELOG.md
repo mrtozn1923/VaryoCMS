@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.0] - 2026-12-27
+
+### Changed
+- **Runtime upgraded from .NET 8 to .NET 10 (LTS)**: .NET 8 reached end of support on 2026-11-10. All projects target `net10.0`; the Docker image uses `aspnet:10.0-alpine` / `sdk:10.0`. Hosts running the framework-dependent publish need the ASP.NET Core 10 runtime. No configuration, API or database changes.
+
+### Security
+- `System.Security.Cryptography.Pkcs` (transitive via MimeKit and Microsoft.Data.SqlClient) pinned to 10.0.16; 10.0.0 has known advisories.
+
 ## [1.5.4] - 2026-11-15
 
 ### Fixed

@@ -1,9 +1,9 @@
 # Varyo CMS
 
 **Multi-tenant, multilingual headless Content Management System**  
-Built with ASP.NET Core 8 · Dapper · SQL Server · Docker
+Built with ASP.NET Core 10 · Dapper · SQL Server · Docker
 
-> **v1.5.1** — Migration files re-consolidated: `db/migrations/` now holds just `001_v1_schema.sql` (schema) + `002_v1_system_seed.sql` (SystemAdmin + admin-UI translations, no tenant/content) + `003_v1_demo_seed.sql` (optional worked-example tenant). Real tenant content lives separately in `db/tenant-seeds/`. See [CHANGELOG](CHANGELOG.md).
+> **v1.6.0** — Runtime upgraded to .NET 10 (LTS); no configuration, API or database changes.
 
 ---
 

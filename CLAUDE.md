@@ -3,7 +3,7 @@
 ## Proje Özeti
 - **Ad**: Varyo CMS
 - **Tip**: Multi-tenant, çoklu dil destekli Dinamik İçerik Yönetim Sistemi
-- **Stack**: ASP.NET Core 8 MVC + Dapper + SQL Server (Docker)
+- **Stack**: ASP.NET Core 10 MVC + Dapper + SQL Server (Docker)
 - **Ortam**: macOS, VS Code, Docker Desktop, DBeaver
 - **Mimari**: Clean Architecture (4 katman)
 
