@@ -17,7 +17,7 @@ RUN dotnet publish "VaryoCms.Web.csproj" -c Release -o /app/publish /p:UseAppHos
 FROM base AS final
 WORKDIR /app
 COPY --from=build /app/publish .
-# Run as the unprivileged user of the base image; only these two folders need to be writable.
-RUN mkdir -p /app/wwwroot/uploads /app/dp-keys && chown -R $APP_UID /app/wwwroot/uploads /app/dp-keys
+# Run as the unprivileged user of the base image; only these folders need to be writable.
+RUN mkdir -p /app/wwwroot/uploads /app/dp-keys /app/media-cache && chown -R $APP_UID /app/wwwroot/uploads /app/dp-keys /app/media-cache
 USER $APP_UID
 ENTRYPOINT ["dotnet", "VaryoCms.Web.dll"]

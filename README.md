@@ -3,7 +3,7 @@
 **Multi-tenant, multilingual headless Content Management System**  
 Built with ASP.NET Core 10 · Dapper · SQL Server · Docker
 
-> **v1.7.0** — Security hardening: revocable sessions and tokens, race-free login codes, faster API key checks, stricter CSP. See the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
+> **v1.8.0** — Responsive images: uploads are optimised without visible loss, and `?w=800` on any image returns a smaller WebP version. v1.7.0 was a security hardening release; see the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -27,7 +27,7 @@ Varyo CMS is a platform where each tenant has their own isolated content univers
 |---|---|
 | **Content Types** | Schema builder with drag-drop field ordering; 30+ field types; `is_published` toggle |
 | **Content Items** | EAV-based dynamic forms; multi-language tabs; status (draft/published/archived); slug |
-| **Media Library** | Upload image/video/audio/file; in-browser crop (Cropper.js + ImageSharp); searchable picker |
+| **Media Library** | Upload image/video/audio/file; in-browser crop (Cropper.js); uploads optimised without visible loss; automatic smaller WebP versions for `srcset` (`?w=800`); searchable picker |
 | **Dictionary** | Per-tenant i18n key-value store; multi-language translations |
 | **Users & Permissions** | BCrypt passwords; 4 roles; per-content-type CRUD permission matrix |
 | **Public REST API** | ApiKey + JWT auth; field visibility/alias; camelCase keys; rate limiting; response caching |

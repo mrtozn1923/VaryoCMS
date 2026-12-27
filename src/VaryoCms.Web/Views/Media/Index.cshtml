@@ -82,7 +82,7 @@ else
             <div class="cms-media-card" id="media-card-@m.Id">
                 @if (m.MediaType == "image")
                 {
-                    <img src="@m.Url" class="cms-media-thumb" alt="@m.AltText" loading="lazy" />
+                    <img src="@m.Url?w=480" class="cms-media-thumb" alt="@m.AltText" loading="lazy" />
                 }
                 else
                 {

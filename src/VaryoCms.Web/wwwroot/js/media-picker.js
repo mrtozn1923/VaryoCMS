@@ -88,7 +88,7 @@
         span.dataset.name = m.originalName || '';
         if ((m.mediaType || '').startsWith('image') && m.url) {
             const img = document.createElement('img');
-            img.src = m.url; img.alt = '';
+            img.src = m.url + '?w=480'; img.alt = '';
             img.className = 'cms-mp-thumb me-1';
             span.appendChild(img);
         }
@@ -143,7 +143,7 @@
 
             if (m.mediaType === 'image' && m.url) {
                 const img = document.createElement('img');
-                img.src = m.url; img.alt = m.originalName || '';
+                img.src = m.url + '?w=480'; img.alt = m.originalName || '';
                 img.className = 'mpm-thumb';
                 card.appendChild(img);
             } else {

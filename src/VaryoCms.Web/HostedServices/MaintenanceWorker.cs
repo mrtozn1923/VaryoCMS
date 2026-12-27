@@ -1,8 +1,9 @@
+using VaryoCms.Application.Interfaces;
 using VaryoCms.Domain.Interfaces.Repositories;
 
 namespace VaryoCms.Web.HostedServices;
 
-// Daily cleanup of the application log table and expired login codes, so neither grows without bound
+// Daily cleanup of the application log table, expired login codes and orphaned image variants, so none grows without bound
 // (SQL Server Express stops accepting writes at 10 GB). Maintenance:LogRetentionDays, 0 = keep forever.
 public sealed class MaintenanceWorker : BackgroundService
 {
@@ -13,10 +14,13 @@ public sealed class MaintenanceWorker : BackgroundService
 
     private readonly IServiceProvider _services;
     private readonly IConfiguration _configuration;
+    private readonly IImageVariantService _imageVariants;
     private readonly ILogger<MaintenanceWorker> _logger;
 
-    public MaintenanceWorker(IServiceProvider services, IConfiguration configuration, ILogger<MaintenanceWorker> logger)
+    public MaintenanceWorker(IServiceProvider services, IConfiguration configuration,
+        IImageVariantService imageVariants, ILogger<MaintenanceWorker> logger)
     {
+        _imageVariants = imageVariants;
         _services = services;
         _configuration = configuration;
         _logger = logger;
@@ -48,7 +52,10 @@ public sealed class MaintenanceWorker : BackgroundService
         int days = _configuration.GetValue("Maintenance:LogRetentionDays", DefaultLogRetentionDays);
         int logs = days > 0 ? await repo.DeleteLogsBeforeAsync(DateTime.UtcNow.AddDays(-days), ct) : 0;
 
-        if (codes + logs > 0)
-            _logger.LogInformation("Maintenance removed {Logs} log rows and {Codes} login codes", logs, codes);
+        int images = _imageVariants.RemoveOrphans();
+
+        if (codes + logs + images > 0)
+            _logger.LogInformation("Maintenance removed {Logs} log rows, {Codes} login codes and {Images} orphaned image variants",
+                logs, codes, images);
     }
 }

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.0] - 2026-12-27
+
+No database migration is needed.
+
+### Added
+- **Uploads are optimised without visible loss**: JPEG photos are re-encoded at high quality and PNG files losslessly; the longest edge is limited to 2560 px and EXIF orientation is applied. The uploaded file is kept as it is when that would not save at least 10%. Settings: `Media:OptimizeUploads`, `Media:MaxImageEdge` (0 = never scale). Existing files are not touched.
+- **Responsive images**: `/uploads/...png?w=800` returns a smaller WebP version for `srcset`. Versions are created on the first request, kept in `media-cache/` (configurable with `Media:VariantCachePath`) and removed by the daily maintenance once the original file is gone. Widths are rounded up to `Media:VariantWidths` (480, 800, 1200, 1600), so the number of generated files is bounded. EXIF orientation is applied. See [docs/api-design.md](docs/api-design.md#responsive-images).
+
+### Changed
+- The media library and the media picker load small versions of the images instead of the originals.
+
+### Upgrade notes
+- The app needs write access to `media-cache/` under its content root. Without it, original images are served as before.
+
 ## [1.7.0] - 2026-12-27
 
 Security hardening release. No database migration is needed.

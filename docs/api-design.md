@@ -189,6 +189,26 @@ A single API Key can cover multiple content types. Each content type has its own
 > (`Media__PublicBaseUrl` env var) to make it absolute (e.g. `https://cms.example.com/uploads/...`),
 > required for any external frontend consuming this API from a different origin.
 
+### Responsive images
+
+Append `?w=<pixels>` to an image URL to get a smaller WebP version, e.g. for `srcset`:
+
+```html
+<img src="https://cms.example.com/uploads/1/abc.png"
+     srcset="https://cms.example.com/uploads/1/abc.png?w=480 480w,
+             https://cms.example.com/uploads/1/abc.png?w=800 800w,
+             https://cms.example.com/uploads/1/abc.png?w=1200 1200w"
+     sizes="(min-width: 1024px) 400px, 100vw" alt="...">
+```
+
+- Versions are created on the first request and kept in `media-cache/`. Editors do nothing, and images uploaded earlier work too.
+- The width is rounded up to the next entry of `Media:VariantWidths` (default 480, 800, 1200, 1600).
+  `Media:VariantCachePath` moves the folder.
+- The original file is returned when it is no wider than the requested size, when more than the largest entry is
+  requested, when the image is animated, and to clients that do not accept WebP.
+- A different crop for phones is a content decision: add a second Image field (e.g. `mobileCover`) to the content type
+  and use it in a `<picture>` element.
+
 ---
 
 ## Write Request Format (POST / PUT)

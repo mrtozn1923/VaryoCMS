@@ -69,7 +69,8 @@ The `lang` is the form's active language, so result labels resolve in the langua
 
 Uploading (Media library, `/admin/media`):
 1. File POSTs to `POST /admin/media/upload`
-2. Server validates type + size, saves to `/wwwroot/uploads/{tenant_id}/` (GUID file name)
+2. Server validates type + size, optimises JPEG/PNG images without visible loss (`Media:OptimizeUploads`,
+   longest edge `Media:MaxImageEdge` = 2560 px; the upload is kept when nothing is saved), saves to `/wwwroot/uploads/{tenant_id}/` (GUID file name)
 3. Returns `MediaAssetDto` (`id`, `url`, `mediaType`, ...); `media_assets` row created
 
 Selecting in a content form — all media fields share one **searchable picker** (`media-picker.js`):

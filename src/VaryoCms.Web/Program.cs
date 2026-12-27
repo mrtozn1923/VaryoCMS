@@ -120,6 +120,12 @@ builder.Services.AddSingleton<IFileStorageService>(
     new VaryoCms.Infrastructure.Storage.LocalFileStorageService(
         builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot"),
         "/uploads"));
+builder.Services.AddSingleton<IImageVariantService>(sp => new VaryoCms.Infrastructure.Media.ImageVariantService(
+    builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot"),
+    builder.Environment.ContentRootPath,
+    sp.GetRequiredService<VaryoCms.Application.Common.MediaSettings>(),
+    sp.GetRequiredService<IImageProcessor>(),
+    sp.GetRequiredService<ILogger<VaryoCms.Infrastructure.Media.ImageVariantService>>()));
 
 // DataProtection: on IIS/Plesk shared hosting the key ring is ephemeral (no user profile/HKLM),
 // which invalidates antiforgery, TempData and auth cookies on every app pool recycle. Persist to disk.
@@ -169,16 +175,14 @@ if (!app.Environment.IsEnvironment("Testing")) app.UseHttpsRedirection();
 // extension from a raster/doc allow-map (no SVG/HTML/JS), lock down responses for /uploads so a
 // stray active-content file can never execute in the app origin — a sandbox CSP neutralises inline
 // scripts and nosniff blocks MIME sniffing.
+app.UseMiddleware<ImageVariantMiddleware>();
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
         if (ctx.Context.Request.Path.StartsWithSegments("/uploads"))
         {
-            ctx.Context.Response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'";
-            ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            // Stored names are unique and never reused (cropping writes a new file), so clients may keep them.
-            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+            ImageVariantMiddleware.ApplyUploadHeaders(ctx.Context.Response);
         }
     }
 });

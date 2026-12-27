@@ -28,6 +28,7 @@ appsettings.Production.json
 
 # Uploaded media (per-tenant local storage)
 src/VaryoCms.Web/wwwroot/uploads/
+src/VaryoCms.Web/media-cache/
 
 # macOS
 .DS_Store

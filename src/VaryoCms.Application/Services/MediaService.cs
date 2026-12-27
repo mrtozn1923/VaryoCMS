@@ -62,6 +62,15 @@ public class MediaService : IMediaService
         string mediaType = ResolveMediaType(contentType);
 
         ImageDimensions? dims = mediaType == "image" ? _imageProcessor.TryReadDimensions(content) : null;
+        OptimizedImage? optimized = mediaType == "image" && _mediaSettings.OptimizeUploads
+            ? _imageProcessor.OptimizeForUpload(content, _mediaSettings.MaxImageEdge)
+            : null;
+        if (optimized is not null)
+        {
+            dims = new ImageDimensions(optimized.Width, optimized.Height);
+            content = new MemoryStream(optimized.Bytes, writable: false);
+        }
+
         // Pass validated contentType so the storage layer derives the extension from the server-side MIME map.
         var stored = await _storage.SaveAsync(content, originalFileName, _tenant.TenantId, contentType, ct);
 
