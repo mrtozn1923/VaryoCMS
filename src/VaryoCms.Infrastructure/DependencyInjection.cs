@@ -77,6 +77,7 @@ public static class DependencyInjection
         // Password hashing (BCrypt).
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         services.AddSingleton<IApiKeyHasher, ApiKeyHasher>();
+        services.AddSingleton<IRichTextSanitizer, RichTextSanitizer>();
         services.AddSingleton<ISecretProtector, SecretProtector>();
 
         // JWT issuing/validation for the public API (CMS-signed tokens). Resolved lazily for the

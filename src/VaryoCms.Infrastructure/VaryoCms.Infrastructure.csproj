@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
     <PackageReference Include="Dapper" Version="2.1.79" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.103" />
     <PackageReference Include="MailKit" Version="4.17.0" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.2" />

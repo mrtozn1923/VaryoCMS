@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.10.0] - 2026-12-27
+
+### Security
+- **HTML written through the public API is cleaned before it is stored** (`RichText` fields, create and update): scripts, event handlers, `javascript:` links, `iframe`/`object`/`embed`/`svg`, forms and page-level tags are removed; headings, lists, tables, links, images, code blocks, `class` and inline styles are kept. Until now only the editor's own filter stood between a hostile form submission and the admin panel. Content saved in the admin panel is not changed.
+- A required `RichText` field that is empty after cleaning is rejected like any other empty required field.
+
+### Changed
+- Integrations that send embeds (for example a video `iframe`) through the public API will find them removed; add embeds in the admin panel instead.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added

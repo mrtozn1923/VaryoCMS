@@ -17,6 +17,8 @@ public sealed class UiTestFixture : IAsyncLifetime
 
     public PlaywrightFixture Playwright => _playwright;
 
+    public string ConnectionString => _db.ConnectionString;
+
     public async Task InitializeAsync()
     {
         // 1. Start SQL Server container and run migrations.

@@ -143,6 +143,7 @@ public sealed class KestrelWebAppFactory : IAsyncLifetime
 
         builder.Services.AddSingleton<VaryoCms.Web.Support.IPendingLoginStore, VaryoCms.Web.Support.PendingLoginStore>();
         builder.Services.AddScoped<VaryoCms.Web.Support.ContentItemFormFactory>();
+        builder.Services.AddScoped<VaryoCms.Web.Support.ContentItemSaveCoordinator>();
 
         string webRoot = Path.Combine(
             AppContext.BaseDirectory,

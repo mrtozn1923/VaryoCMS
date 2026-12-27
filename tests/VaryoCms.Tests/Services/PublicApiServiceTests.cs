@@ -20,9 +20,10 @@ public class PublicApiServiceTests
     private readonly IResponseCache _cache = Substitute.For<IResponseCache>();
     private readonly IAuditLogger _audit = Substitute.For<IAuditLogger>();
     private readonly ISubmissionNotifier _notifier = Substitute.For<ISubmissionNotifier>();
+    private readonly IRichTextSanitizer _sanitizer = Substitute.For<IRichTextSanitizer>();
     private readonly MediaSettings _mediaSettings = new();
 
-    private PublicApiService Sut() => new(_tenants, _repo, _writeRepo, _hasher, _jwt, _cache, _audit, _notifier, _mediaSettings);
+    private PublicApiService Sut() => new(_tenants, _repo, _writeRepo, _hasher, _jwt, _cache, _audit, _notifier, _sanitizer, _mediaSettings);
 
     private static readonly ApiCredentials NoCreds = new(null, null);
 
@@ -336,6 +337,63 @@ public class PublicApiServiceTests
 
         Assert.StartsWith("Validation:", r.Error);
         await _writeRepo.DidNotReceiveWithAnyArgs().InsertItemAsync(default, default, default, default!, default);
+    }
+
+    private void AllowWrites(ApiConfiguration config, params ContentField[] fields)
+    {
+        config.AllowCreate = config.AllowUpdate = true;
+        _repo.GetApiKeyGrantHashAsync(1, 7, 10, Arg.Any<CancellationToken>()).Returns("sha256:x");
+        _hasher.Verify("s3cret", "sha256:x").Returns(true);
+        _writeRepo.GetContentTypeFieldsAsync(1, 10, Arg.Any<CancellationToken>()).Returns(fields.ToList());
+        _writeRepo.GetItemByIdAsync(1, 10, 5, Arg.Any<CancellationToken>()).Returns(new ContentItem { Id = 5, Status = "published" });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rich_text_is_cleaned_before_it_is_stored_and_other_fields_are_not_touched(bool create)
+    {
+        var body = new ContentField { Id = 51, Slug = "body", Name = "Body", FieldType = FieldType.RichText };
+        var note = new ContentField { Id = 52, Slug = "note", Name = "Note", FieldType = FieldType.Markdown };
+        AllowWrites(HappyPath(fields: new List<(ContentField, string?)> { (body, null), (note, null) }), body, note);
+        _sanitizer.Clean("<b>raw</b>").Returns("<b>clean</b>");
+        var request = new ApiWriteRequest
+        {
+            Lang = "tr", Title = "Hi",
+            Fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+                JsonSerializer.Serialize(new { body = "<b>raw</b>", note = "a < b" }))
+        };
+        IReadOnlyList<ContentFieldValue>? stored = null;
+        await _writeRepo.SaveValuesAsync(1, Arg.Any<int>(),
+            Arg.Do<IReadOnlyList<ContentFieldValue>>(v => stored = v), Arg.Any<CancellationToken>());
+
+        var credentials = new ApiCredentials("vk_7_s3cret", null);
+        if (create) await Sut().CreateAsync("acme", "blog", request, credentials);
+        else await Sut().UpdateAsync("acme", "blog", 5, request, credentials);
+
+        Assert.NotNull(stored);
+        Assert.Equal("<b>clean</b>", stored.Single(v => v.ContentFieldId == 51).ValueText);
+        Assert.Equal("a < b", stored.Single(v => v.ContentFieldId == 52).ValueText);
+        _sanitizer.DidNotReceive().Clean("a < b");
+    }
+
+    [Fact]
+    public async Task Required_rich_text_with_nothing_left_after_cleaning_is_rejected()
+    {
+        var body = new ContentField { Id = 51, Slug = "body", Name = "Body", FieldType = FieldType.RichText, IsRequired = true };
+        AllowWrites(HappyPath(fields: new List<(ContentField, string?)> { (body, null) }), body);
+        _sanitizer.Clean(Arg.Any<string>()).Returns("");
+        var request = new ApiWriteRequest
+        {
+            Lang = "tr", Title = "Hi",
+            Fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"body":"<script>x</script>"}""")
+        };
+
+        var result = await Sut().CreateAsync("acme", "blog", request, new ApiCredentials("vk_7_s3cret", null));
+
+        Assert.False(result.IsSuccess);
+        await _writeRepo.DidNotReceive().InsertItemAsync(
+            Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]

@@ -35,12 +35,13 @@ public class PublicApiService : IPublicApiService
     private readonly IResponseCache _cache;
     private readonly IAuditLogger _audit;
     private readonly ISubmissionNotifier _notifier;
+    private readonly IRichTextSanitizer _sanitizer;
     private readonly MediaSettings _mediaSettings;
 
     public PublicApiService(
         ITenantStore tenantStore, IPublicApiRepository repo, IPublicApiWriteRepository writeRepo,
         IApiKeyHasher keyHasher, IJwtTokenService jwt, IResponseCache cache, IAuditLogger audit,
-        ISubmissionNotifier notifier, MediaSettings mediaSettings)
+        ISubmissionNotifier notifier, IRichTextSanitizer sanitizer, MediaSettings mediaSettings)
     {
         _tenantStore = tenantStore;
         _repo = repo;
@@ -50,6 +51,7 @@ public class PublicApiService : IPublicApiService
         _cache = cache;
         _audit = audit;
         _notifier = notifier;
+        _sanitizer = sanitizer;
         _mediaSettings = mediaSettings;
     }
 
@@ -723,7 +725,8 @@ public class PublicApiService : IPublicApiService
     }
 
     // Maps JSON field values (keyed by camelCase external key) to raw strings for FieldValueMapper.Apply.
-    private static Dictionary<int, string?> MapJsonFields(
+    // Rich text comes from outside here (forms, integrations) and is rendered as HTML later, so it is cleaned first.
+    private Dictionary<int, string?> MapJsonFields(
         Dictionary<string, JsonElement>? fields,
         Dictionary<string, ContentField> fieldByExternalKey,
         HashSet<string> visibleExternalKeys)
@@ -735,7 +738,8 @@ public class PublicApiService : IPublicApiService
             if (!visibleExternalKeys.Contains(key)) continue;
             if (!fieldByExternalKey.TryGetValue(key, out var field)) continue;
             if (IsRelation(field.FieldType)) continue; // handled separately
-            result[field.Id] = JsonToRaw(field.FieldType, element);
+            string? raw = JsonToRaw(field.FieldType, element);
+            result[field.Id] = field.FieldType == FieldType.RichText && raw is not null ? _sanitizer.Clean(raw) : raw;
         }
         return result;
     }

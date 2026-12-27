@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Dapper;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
@@ -114,6 +115,42 @@ public sealed class SecurityTests : IAsyncLifetime
 
         await _sql.ExecuteAsync("UPDATE api_credentials SET is_active = 0 WHERE id = @id", new { id });
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/dev-tenant/blog-post?lang=en")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Html_written_through_the_api_is_stored_without_active_content()
+    {
+        var (tenantId, typeId) = await _sql.QuerySingleAsync<(int, int)>(
+            @"SELECT ct.tenant_id, ct.id FROM content_types ct JOIN tenants t ON t.id = ct.tenant_id
+              WHERE t.slug = 'dev-tenant' AND ct.slug = 'blog-post'");
+        string hash = _factory.Services.GetRequiredService<IApiKeyHasher>().Hash("write-secret");
+        int credentialId = await _sql.QuerySingleAsync<int>(
+            @"INSERT INTO api_credentials (tenant_id, name, auth_type, api_key) OUTPUT INSERTED.id
+              VALUES (@tenantId, 'write-test', 'ApiKey', @hash)", new { tenantId, hash });
+        await _sql.ExecuteAsync(
+            @"INSERT INTO api_credential_content_types (tenant_id, api_credential_id, content_type_id) VALUES (@tenantId, @credentialId, @typeId);
+              UPDATE api_configurations SET allow_create = 1 WHERE content_type_id = @typeId", new { tenantId, credentialId, typeId });
+        using var client = HttpsClient();
+        client.DefaultRequestHeaders.Add("X-API-Key", $"vk_{credentialId}_write-secret");
+
+        var response = await client.PostAsJsonAsync("/api/v1/dev-tenant/blog-post", new
+        {
+            lang = "en",
+            title = "Hostile post",
+            status = "draft",
+            fields = new
+            {
+                title = "Hostile post",
+                content = "<p class=\"lead\">Hello <b>you</b></p><script>alert(1)</script><img src=\"/a.png\" onerror=\"alert(1)\">"
+            }
+        });
+        await _sql.ExecuteAsync("UPDATE api_configurations SET allow_create = 0 WHERE content_type_id = @typeId", new { typeId });
+
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        string stored = await _sql.QuerySingleAsync<string>(
+            @"SELECT TOP 1 v.value_text FROM content_field_values v JOIN content_fields f ON f.id = v.content_field_id
+              WHERE f.slug = 'body' AND f.content_type_id = @typeId ORDER BY v.id DESC", new { typeId });
+        Assert.Equal("<p class=\"lead\">Hello <b>you</b></p><img src=\"/a.png\">", stored);
     }
 
     [Fact]
